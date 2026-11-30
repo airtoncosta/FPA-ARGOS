@@ -11,18 +11,26 @@ WORKER_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(WORKER_ROOT))
 
 from cnes_sync import (  # noqa: E402
+    DEFAULT_FTP_TIMEOUT_SECONDS,
+    DEFAULT_MIRROR_BASE_URL,
+    MirrorLocalFile,
+    MirrorRemoteFile,
     SnapshotValidationError,
     _download_selected_files,
     _check_result,
     _metadata_matches_existing,
     _parse_args,
     _records,
+    discover_cnes_files,
     discover_cnes_files_from_client,
+    discover_cnes_files_from_mirror,
     latest_common_competence,
     normalize_tables,
+    parse_s3_list_xml,
     publish_snapshot,
     rebuild_public_from_private,
     select_cnes_files,
+    sync_competence,
 )
 
 
@@ -417,6 +425,206 @@ class DiscoveryTests(unittest.TestCase):
                 [{"name": "STMA2608.dbc", "group": "ST", "state": "MA", "year": 2026, "month": 8}],
                 COMPETENCE,
             )
+
+
+class MirrorFallbackTests(unittest.TestCase):
+    def test_defaults_have_expected_timeout_and_mirror_url(self):
+        self.assertEqual(DEFAULT_FTP_TIMEOUT_SECONDS, 15)
+        self.assertEqual(DEFAULT_MIRROR_BASE_URL, "https://datasus-ftp-mirror.nyc3.cdn.digitaloceanspaces.com")
+
+    def test_parses_s3_xml_listing_with_continuation_token(self):
+        xml_page = """<?xml version="1.0" encoding="UTF-8"?>
+        <ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+          <IsTruncated>true</IsTruncated>
+          <NextContinuationToken>tok-2</NextContinuationToken>
+          <Contents>
+            <Key>CNES/200508_/Dados/ST/STMA2610.dbc</Key>
+            <LastModified>2026-11-18T06:03:30.781Z</LastModified>
+            <ETag>"463ba92fe71fefc2592402beddcbe916"</ETag>
+            <Size>347590</Size>
+          </Contents>
+        </ListBucketResult>"""
+        entries, next_token = parse_s3_list_xml(xml_page, "https://mirror.example")
+        self.assertEqual(next_token, "tok-2")
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["name"], "STMA2610.dbc")
+        self.assertEqual(entries[0]["etag"], "463ba92fe71fefc2592402beddcbe916")
+        self.assertEqual(entries[0]["size"], 347590)
+        self.assertEqual(entries[0]["url"], "https://mirror.example/CNES/200508_/Dados/ST/STMA2610.dbc")
+
+    def test_discovers_latest_competence_across_paginated_s3_prefixes(self):
+        pages = {
+            "CNES/200508_/Dados/ST/": """<?xml version="1.0" encoding="UTF-8"?>
+            <ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+              <IsTruncated>true</IsTruncated>
+              <NextContinuationToken>p2</NextContinuationToken>
+              <Contents><Key>CNES/200508_/Dados/ST/STMA2609.dbc</Key><LastModified>2026-10-16T06:15:42.654Z</LastModified><ETag>"aaa"</ETag><Size>100</Size></Contents>
+            </ListBucketResult>""",
+            "CNES/200508_/Dados/ST/|p2": """<?xml version="1.0" encoding="UTF-8"?>
+            <ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+              <IsTruncated>false</IsTruncated>
+              <Contents><Key>CNES/200508_/Dados/ST/STMA2610.dbc</Key><LastModified>2026-11-18T06:03:30.781Z</LastModified><ETag>"bbb"</ETag><Size>200</Size></Contents>
+            </ListBucketResult>""",
+            "CNES/200508_/Dados/PF/": """<?xml version="1.0" encoding="UTF-8"?>
+            <ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+              <IsTruncated>false</IsTruncated>
+              <Contents><Key>CNES/200508_/Dados/PF/PFMA2609.dbc</Key><LastModified>2026-10-16T06:07:55.199Z</LastModified><ETag>"ccc"</ETag><Size>300</Size></Contents>
+              <Contents><Key>CNES/200508_/Dados/PF/PFMA2610.dbc</Key><LastModified>2026-11-18T06:02:31.391Z</LastModified><ETag>"ddd"</ETag><Size>400</Size></Contents>
+            </ListBucketResult>""",
+        }
+
+        def fake_fetch(url):
+            from urllib.parse import parse_qs, urlparse
+            qs = parse_qs(urlparse(url).query)
+            prefix = qs.get("prefix", [""])[0]
+            token = qs.get("continuation-token", [""])[0]
+            key = f"{prefix}|{token}" if token else prefix
+            return pages[key].encode("utf-8")
+
+        selected = discover_cnes_files_from_mirror(base_url="https://mirror.example", fetcher=fake_fetch)
+        self.assertEqual([item["name"] for item in selected], ["PFMA2610.dbc", "STMA2610.dbc"])
+        self.assertEqual(selected[0]["source_origin"], "DATASUS_S3_MIRROR")
+        self.assertIsInstance(selected[0]["raw"], MirrorRemoteFile)
+
+    def test_falls_back_to_mirror_when_ftp_times_out_and_preserves_manifest_if_both_fail(self):
+        mirror_items = [
+            {"name": "PFMA2610.dbc", "group": "PF", "state": "MA", "year": 2026, "month": 10, "size": 20, "modified": "2026-11-18T06:02:31Z"},
+            {"name": "STMA2610.dbc", "group": "ST", "state": "MA", "year": 2026, "month": 10, "size": 10, "modified": "2026-11-18T06:03:30Z"},
+        ]
+        with mock.patch("cnes_sync.discover_cnes_files_from_ftp", side_effect=TimeoutError("WinError 10060")):
+            with mock.patch("cnes_sync.discover_cnes_files_from_mirror", return_value=mirror_items):
+                selected, origin = asyncio.run(discover_cnes_files())
+                self.assertEqual(origin, "DATASUS_S3_MIRROR")
+                self.assertEqual([i["name"] for i in selected], ["PFMA2610.dbc", "STMA2610.dbc"])
+
+            with mock.patch("cnes_sync.discover_cnes_files_from_mirror", side_effect=RuntimeError("mirror down")):
+                with self.assertRaisesRegex(RuntimeError, "FTP.*espelho"):
+                    asyncio.run(discover_cnes_files())
+
+    def test_metadata_matches_existing_detects_etag_change_and_normalizes_iso_utc(self):
+        existing = {
+            "groups": {
+                "ST": {"filename": "STMA2610.dbc", "size": 10, "modified": "2026-11-18T06:03:30.781Z", "etag": "aaa"},
+                "PF": {"filename": "PFMA2610.dbc", "size": 20, "modified": "2026-11-18T06:02:31.391Z", "etag": "bbb"},
+            }
+        }
+        selected = [
+            {"name": "STMA2610.dbc", "group": "ST", "size": 10, "modified": "2026-11-18 06:03:30", "etag": "aaa"},
+            {"name": "PFMA2610.dbc", "group": "PF", "size": 20, "modified": "2026-11-18T06:02:31+00:00", "etag": "bbb"},
+        ]
+        self.assertTrue(_metadata_matches_existing(existing, selected))
+        selected[0]["etag"] = "changed"
+        self.assertFalse(_metadata_matches_existing(existing, selected))
+
+    def test_download_selected_files_preserves_etag_and_cleans_staging(self):
+        class LocalFile:
+            def __init__(self, path, rows):
+                self.path = path
+                self.rows = rows
+
+            async def load(self):
+                return self.rows
+
+        class RemoteFile:
+            def __init__(self, rows):
+                self.rows = rows
+
+            async def download(self, output):
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_bytes(b"fake DBC bytes")
+                return LocalFile(output, self.rows)
+
+        selected = [
+            {"name": "STMA2608.dbc", "group": "ST", "year": 2026, "month": 8, "modified": "2026-11-18T06:03:30Z", "etag": "etag-st", "raw": RemoteFile([establishment()])},
+            {"name": "PFMA2608.dbc", "group": "PF", "year": 2026, "month": 8, "modified": "2026-11-18T06:02:31Z", "etag": "etag-pf", "raw": RemoteFile([professional()])},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            _, sources = asyncio.run(_download_selected_files(selected, root))
+            self.assertEqual(sources[0]["etag"], "etag-st")
+            self.assertEqual(sources[1]["etag"], "etag-pf")
+            self.assertEqual(list((root / "staging").iterdir()), [])
+
+    def test_mirror_local_file_loads_via_extension_factory(self):
+        fake_local = mock.MagicMock()
+        fake_local.load = mock.AsyncMock(return_value=[{"CODUFMUN": "210120"}])
+        with mock.patch("pysus.api.extensions.ExtensionFactory.instantiate", new=mock.AsyncMock(return_value=fake_local)) as inst:
+            local = MirrorLocalFile(Path("C:/tmp/STMA2610.dbc"))
+            loaded = asyncio.run(local.load())
+            inst.assert_awaited_once_with(Path("C:/tmp/STMA2610.dbc"))
+            self.assertEqual(loaded, [{"CODUFMUN": "210120"}])
+
+    def test_sync_competence_falls_back_to_mirror_and_records_source_in_manifests(self):
+        class FakeLocal:
+            def __init__(self, path, rows):
+                self.path = path
+                self.rows = rows
+
+            async def load(self):
+                return self.rows
+
+        class FakeMirrorRemote(MirrorRemoteFile):
+            def __init__(self, url, rows):
+                super().__init__(url)
+                self.rows = rows
+
+            async def download(self, output):
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_bytes(f"dbc:{self.url}".encode("utf-8"))
+                return FakeLocal(output, self.rows)
+
+        pf_bytes = b"dbc:https://mirror.example/PFMA2608.dbc"
+        st_bytes = b"dbc:https://mirror.example/STMA2608.dbc"
+        mirror_selected = [
+            {
+                "name": "PFMA2608.dbc",
+                "group": "PF",
+                "state": "MA",
+                "year": 2026,
+                "month": 8,
+                "size": len(pf_bytes),
+                "modified": "2026-11-18T06:02:31Z",
+                "etag": "etag-pf",
+                "source_origin": "DATASUS_S3_MIRROR",
+                "raw": FakeMirrorRemote("https://mirror.example/PFMA2608.dbc", [professional()]),
+            },
+            {
+                "name": "STMA2608.dbc",
+                "group": "ST",
+                "state": "MA",
+                "year": 2026,
+                "month": 8,
+                "size": len(st_bytes),
+                "modified": "2026-11-18T06:03:30Z",
+                "etag": "etag-st",
+                "source_origin": "DATASUS_S3_MIRROR",
+                "raw": FakeMirrorRemote("https://mirror.example/STMA2608.dbc", [establishment()]),
+            },
+        ]
+
+        with tempfile.TemporaryDirectory() as private_dir, tempfile.TemporaryDirectory() as public_dir:
+            private_root = Path(private_dir)
+            public_root = Path(public_dir)
+            with mock.patch("cnes_sync._fetch_or_reuse_from_ftp", side_effect=TimeoutError("WinError 10060")):
+                with mock.patch("cnes_sync.discover_cnes_files_from_mirror", return_value=mirror_selected):
+                    result = sync_competence(None, private_root, public_root)
+                    self.assertEqual(result["status"], "published")
+                    self.assertEqual(result["competence"], COMPETENCE)
+                    self.assertEqual(result["source"], "DATASUS_S3_MIRROR")
+
+                    private_manifest = json.loads((private_root / "manifest.json").read_text(encoding="utf-8"))
+                    public_manifest = json.loads((public_root / "manifest.json").read_text(encoding="utf-8"))
+                    self.assertEqual(private_manifest["competencies"][COMPETENCE]["source"], "DATASUS_S3_MIRROR")
+                    self.assertEqual(public_manifest["competencies"][COMPETENCE]["source"], "DATASUS_S3_MIRROR")
+                    self.assertEqual(private_manifest["competencies"][COMPETENCE]["groups"]["ST"]["etag"], "etag-st")
+
+                    # Subsequent sync with identical metadata reuses cached snapshot without downloading again
+                    mirror_selected[0]["raw"] = mock.MagicMock(download=mock.AsyncMock(side_effect=AssertionError("should not download")))
+                    mirror_selected[1]["raw"] = mock.MagicMock(download=mock.AsyncMock(side_effect=AssertionError("should not download")))
+                    second = sync_competence(None, private_root, public_root)
+                    self.assertEqual(second["status"], "unchanged")
+                    self.assertEqual(second["competence"], COMPETENCE)
+                    self.assertEqual(second["source"], "DATASUS_S3_MIRROR")
 
 
 if __name__ == "__main__":

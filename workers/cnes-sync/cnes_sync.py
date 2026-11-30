@@ -9,17 +9,28 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Callable, Iterable, Mapping, Sequence
 
 
 SCOPE_IBGE = "210120"
 SCOPE_UF = "MA"
 GROUPS = ("ST", "PF")
 SCHEMA_VERSION = 1
+DEFAULT_FTP_TIMEOUT_SECONDS = int(os.environ.get("CNES_FTP_TIMEOUT_SECONDS", "15"))
+DEFAULT_MIRROR_BASE_URL = os.environ.get(
+    "CNES_MIRROR_BASE_URL",
+    "https://datasus-ftp-mirror.nyc3.cdn.digitaloceanspaces.com",
+).rstrip("/")
+S3_MIRROR_PREFIXES = ("CNES/200508_/Dados/ST/", "CNES/200508_/Dados/PF/")
+HTTP_USER_AGENT = "FPA-ARGOS-CNES-Sync/4.0"
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_PRIVATE_ROOT = REPOSITORY_ROOT / "data" / "cnes"
 DEFAULT_PUBLIC_ROOT = REPOSITORY_ROOT / "code_sandbox_light_git_fe61910d_1781185357" / "cnes_data" / "auto"
@@ -27,6 +38,10 @@ DEFAULT_PUBLIC_ROOT = REPOSITORY_ROOT / "code_sandbox_light_git_fe61910d_1781185
 
 class SnapshotValidationError(ValueError):
     """The input cannot safely replace a previously published snapshot."""
+
+
+class _PostAcquisitionValidationError(SnapshotValidationError):
+    """Validation failure after download; must fail closed without source fallback."""
 
 
 def _canonical_json(value: Any) -> bytes:
@@ -278,12 +293,16 @@ def _source_groups(source_files: Iterable[Mapping[str, Any]]) -> dict[str, dict[
         digest = _as_text(source.get("sha256"), "sha256")
         if not re.fullmatch(r"[0-9a-f]{64}", digest.lower()):
             raise SnapshotValidationError(f"SHA-256 inválido para {group}")
-        groups[group] = {
+        group_entry: dict[str, Any] = {
             "filename": _as_text(source.get("filename") or source.get("name"), "filename"),
             "sha256": digest.lower(),
             "size": source.get("size"),
             "modified": _optional_text(source.get("modified") or source.get("modify")),
         }
+        etag = _optional_text(source.get("etag"))
+        if etag:
+            group_entry["etag"] = etag
+        groups[group] = group_entry
     missing = [group for group in GROUPS if group not in groups]
     if missing:
         raise SnapshotValidationError(f"arquivos CNES obrigatórios ausentes: {', '.join(missing)}")
@@ -450,7 +469,13 @@ def _publish_public_snapshot(private_snapshot: Mapping[str, Any], record: Mappin
     _atomic_write_json(public_root / "manifest.json", manifest)
 
 
-def publish_snapshot(snapshot: Mapping[str, Any], source_files: Iterable[Mapping[str, Any]], root: Path | str, public_root: Path | str | None = None) -> dict[str, Any]:
+def publish_snapshot(
+    snapshot: Mapping[str, Any],
+    source_files: Iterable[Mapping[str, Any]],
+    root: Path | str,
+    public_root: Path | str | None = None,
+    source: str = "DATASUS_FTP",
+) -> dict[str, Any]:
     """Persist an immutable snapshot and atomically switch the manifest."""
 
     private_root = Path(root)
@@ -473,7 +498,14 @@ def publish_snapshot(snapshot: Mapping[str, Any], source_files: Iterable[Mapping
             if _sha256(private_snapshot) != existing["snapshot_sha256"]:
                 raise SnapshotValidationError(f"hash do snapshot privado diverge: {existing_path}")
             _publish_public_snapshot(private_snapshot, existing, Path(public_root))
-        return {"status": "unchanged", "revision": existing["revision"], "snapshot_path": existing["snapshot_path"], "snapshot_sha256": existing["snapshot_sha256"]}
+        return {
+            "status": "unchanged",
+            "competence": competence,
+            "revision": existing["revision"],
+            "snapshot_path": existing["snapshot_path"],
+            "snapshot_sha256": existing["snapshot_sha256"],
+            "source": existing.get("source", source),
+        }
     revision = int(existing.get("revision", 0)) + 1 if existing else 1
     published_snapshot = copy.deepcopy(dict(snapshot))
     published_snapshot["source_files"] = groups
@@ -484,7 +516,7 @@ def publish_snapshot(snapshot: Mapping[str, Any], source_files: Iterable[Mapping
             raise SnapshotValidationError(f"snapshot imutável diverge: {snapshot_path}")
     else:
         _atomic_write_json(snapshot_path, published_snapshot)
-    record = {"revision": revision, "status": "published", "published_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"), "source": "DATASUS_FTP", "source_signature": source_signature, "groups": groups, "snapshot_path": str(snapshot_path.resolve()), "snapshot_sha256": snapshot_hash, "counts": published_snapshot["counts"], "coverage": published_snapshot["coverage"]}
+    record = {"revision": revision, "status": "published", "published_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"), "source": source, "source_signature": source_signature, "groups": groups, "snapshot_path": str(snapshot_path.resolve()), "snapshot_sha256": snapshot_hash, "counts": published_snapshot["counts"], "coverage": published_snapshot["coverage"]}
     # Public first: if its atomic manifest cannot be written, the private manifest
     # still points at the last complete publication and a rerun can recover.
     if public_root is not None:
@@ -492,7 +524,14 @@ def publish_snapshot(snapshot: Mapping[str, Any], source_files: Iterable[Mapping
     manifest["competencies"][competence] = record
     _set_active_competence(manifest)
     _atomic_write_json(private_root / "manifest.json", manifest)
-    return {"status": "republished" if existing else "published", "revision": revision, "snapshot_path": record["snapshot_path"], "snapshot_sha256": snapshot_hash}
+    return {
+        "status": "republished" if existing else "published",
+        "competence": competence,
+        "revision": revision,
+        "snapshot_path": record["snapshot_path"],
+        "snapshot_sha256": snapshot_hash,
+        "source": source,
+    }
 
 
 def rebuild_public_from_private(private_root: Path | str, public_root: Path | str) -> list[str]:
@@ -529,7 +568,21 @@ def _file_value(item: Any, name: str, default: Any = None) -> Any:
 def _filename_metadata(item: Any) -> dict[str, Any]:
     name = _file_value(item, "name", _file_value(item, "filename", ""))
     match = re.fullmatch(r"(?P<group>ST|PF)(?P<state>[A-Z]{2})(?P<year>\d{2})(?P<month>\d{2}).*", str(name).upper())
-    metadata = {"name": name, "group": _file_value(item, "group"), "state": _file_value(item, "state"), "year": _file_value(item, "year"), "month": _file_value(item, "month"), "size": _file_value(item, "size"), "modified": _file_value(item, "modified", _file_value(item, "modify")), "raw": item}
+    raw_obj = item["raw"] if isinstance(item, Mapping) and "raw" in item else item
+    metadata: dict[str, Any] = {
+        "name": name,
+        "group": _file_value(item, "group"),
+        "state": _file_value(item, "state"),
+        "year": _file_value(item, "year"),
+        "month": _file_value(item, "month"),
+        "size": _file_value(item, "size"),
+        "modified": _file_value(item, "modified", _file_value(item, "modify")),
+        "raw": raw_obj,
+    }
+    for extra in ("etag", "url", "source_origin"):
+        extra_value = _file_value(item, extra)
+        if extra_value:
+            metadata[extra] = extra_value
     if match:
         metadata["group"] = metadata["group"] or match.group("group")
         metadata["state"] = metadata["state"] or match.group("state")
@@ -601,6 +654,121 @@ def _configure_pysus_cache(private_root: Path) -> None:
     os.environ["PYSUS_CACHEPATH"] = str(cache_path)
 
 
+class MirrorLocalFile:
+    """Local DBC wrapper backed by PySUS ExtensionFactory."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = Path(path)
+
+    async def load(self) -> Any:
+        from pysus.api.extensions import ExtensionFactory
+
+        local = await ExtensionFactory.instantiate(self.path)
+        return await local.load()
+
+
+class MirrorRemoteFile:
+    """Remote S3/HTTP DBC artifact compatible with _download_selected_files."""
+
+    def __init__(self, url: str, timeout: int = 60) -> None:
+        self.url = url
+        self.timeout = timeout
+
+    async def download(self, output: Path) -> MirrorLocalFile:
+        destination = Path(output)
+        await asyncio.to_thread(_http_download_file, self.url, destination, self.timeout)
+        return MirrorLocalFile(destination)
+
+
+def _xml_child_text(element: ET.Element, tag_name: str) -> str:
+    for child in element:
+        if child.tag.rsplit("}", 1)[-1] == tag_name:
+            return (child.text or "").strip()
+    return ""
+
+
+def parse_s3_list_xml(xml_text: str, base_url: str) -> tuple[list[dict[str, Any]], str | None]:
+    """Parse an S3 ListObjectsV2 XML response into normalized CNES entry dicts."""
+
+    root = ET.fromstring(xml_text)
+    normalized_base = base_url.rstrip("/")
+    entries: list[dict[str, Any]] = []
+    for child in root:
+        if child.tag.rsplit("}", 1)[-1] != "Contents":
+            continue
+        key = _xml_child_text(child, "Key")
+        if not key or key.endswith("/"):
+            continue
+        name = key.rsplit("/", 1)[-1]
+        size_text = _xml_child_text(child, "Size")
+        size = int(size_text) if size_text.isdigit() else None
+        modified = _xml_child_text(child, "LastModified")
+        etag = _xml_child_text(child, "ETag").strip('"').strip("'")
+        url = f"{normalized_base}/{urllib.parse.quote(key.lstrip('/'), safe='/')}"
+        entries.append(
+            {
+                "key": key,
+                "name": name,
+                "size": size,
+                "modified": modified,
+                "etag": etag,
+                "url": url,
+            }
+        )
+    is_truncated = _xml_child_text(root, "IsTruncated").lower() == "true"
+    next_token = _xml_child_text(root, "NextContinuationToken") or None
+    return entries, (next_token if is_truncated else None)
+
+
+def _http_get_bytes(url: str, timeout: int = 30) -> bytes:
+    request = urllib.request.Request(url, headers={"User-Agent": HTTP_USER_AGENT})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return response.read()
+
+
+def _http_download_file(url: str, destination: Path, timeout: int = 60) -> None:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    request = urllib.request.Request(url, headers={"User-Agent": HTTP_USER_AGENT})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response, destination.open("wb") as handle:
+            shutil.copyfileobj(response, handle)
+    except BaseException:
+        destination.unlink(missing_ok=True)
+        raise
+
+
+def discover_cnes_files_from_mirror(
+    competence: str | None = None,
+    base_url: str | None = None,
+    fetcher: Callable[[str], bytes] | None = None,
+) -> list[dict[str, Any]]:
+    """List CNES ST/PF files from the official S3/HTTP mirror with pagination."""
+
+    mirror_base = (base_url or DEFAULT_MIRROR_BASE_URL).rstrip("/")
+    fetch = fetcher or _http_get_bytes
+    files: list[dict[str, Any]] = []
+    for prefix in S3_MIRROR_PREFIXES:
+        token: str | None = None
+        while True:
+            params: dict[str, str] = {"list-type": "2", "prefix": prefix}
+            if token:
+                params["continuation-token"] = token
+            list_url = f"{mirror_base}/?{urllib.parse.urlencode(params)}"
+            xml_bytes = fetch(list_url)
+            entries, token = parse_s3_list_xml(xml_bytes.decode("utf-8"), mirror_base)
+            for entry in entries:
+                metadata = _filename_metadata(entry)
+                metadata["etag"] = entry.get("etag", "")
+                metadata["url"] = entry["url"]
+                metadata["source_origin"] = "DATASUS_S3_MIRROR"
+                metadata["raw"] = MirrorRemoteFile(entry["url"])
+                files.append(metadata)
+            if not token:
+                break
+    target = _competence(competence) if competence is not None else latest_common_competence(files)
+    return select_cnes_files(files, target)
+
+
 async def discover_cnes_files_from_ftp(competence: str | None = None, private_root: Path = DEFAULT_PRIVATE_ROOT) -> list[dict[str, Any]]:
     """List CNES files on DATASUS FTP without relying on PySUS catalog freshness."""
 
@@ -609,7 +777,7 @@ async def discover_cnes_files_from_ftp(competence: str | None = None, private_ro
         from pysus.api.ftp.client import FTP
     except ImportError as error:
         raise RuntimeError("PySUS 2.11.2 não está instalado; instale workers/cnes-sync/requirements.txt") from error
-    ftp = FTP()
+    ftp = FTP(timeout=DEFAULT_FTP_TIMEOUT_SECONDS)
     await ftp.connect()
     try:
         return await discover_cnes_files_from_client(ftp, competence)
@@ -619,6 +787,27 @@ async def discover_cnes_files_from_ftp(competence: str | None = None, private_ro
             result = close()
             if hasattr(result, "__await__"):
                 await result
+
+
+async def discover_cnes_files(
+    competence: str | None = None,
+    private_root: Path = DEFAULT_PRIVATE_ROOT,
+) -> tuple[list[dict[str, Any]], str]:
+    """Discover CNES ST/PF files from DATASUS FTP, falling back to the S3 mirror."""
+
+    try:
+        selected = await discover_cnes_files_from_ftp(competence, private_root)
+        return selected, "DATASUS_FTP"
+    except Exception as ftp_err:
+        try:
+            selected = await asyncio.to_thread(discover_cnes_files_from_mirror, competence)
+            return selected, "DATASUS_S3_MIRROR"
+        except SnapshotValidationError as mirror_err:
+            if competence is not None:
+                raise
+            raise RuntimeError(f"Falha no FTP DATASUS ({ftp_err}) e no espelho S3 ({mirror_err})") from mirror_err
+        except Exception as mirror_err:
+            raise RuntimeError(f"Falha no FTP DATASUS ({ftp_err}) e no espelho S3 ({mirror_err})") from mirror_err
 
 
 def _records(table: Any) -> list[dict[str, Any]]:
@@ -653,27 +842,54 @@ def _selected_competence(selected: Sequence[Mapping[str, Any]]) -> str:
         raise SnapshotValidationError("metadado FTP sem competência válida") from error
 
 
-def _check_result(selected: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+def _check_result(selected: Sequence[Mapping[str, Any]], source: str | None = None) -> dict[str, Any]:
+    resolved_source = source or _optional_text(selected[0].get("source_origin") if selected else "") or "DATASUS_FTP"
+    files: list[dict[str, Any]] = []
+    for item in selected:
+        entry: dict[str, Any] = {
+            "name": str(item["name"]),
+            "group": _optional_text(item.get("group")).upper(),
+            "state": _optional_text(item.get("state")).upper(),
+            "year": int(item["year"]),
+            "month": int(item["month"]),
+            "size": item.get("size"),
+            "modified": _optional_text(item.get("modified")),
+        }
+        etag = _optional_text(item.get("etag"))
+        if etag:
+            entry["etag"] = etag
+        files.append(entry)
     return {
         "status": "available",
         "competence": _selected_competence(selected),
-        "files": [
-            {
-                "name": str(item["name"]),
-                "group": _optional_text(item.get("group")).upper(),
-                "state": _optional_text(item.get("state")).upper(),
-                "year": int(item["year"]),
-                "month": int(item["month"]),
-                "size": item.get("size"),
-                "modified": _optional_text(item.get("modified")),
-            }
-            for item in selected
-        ],
+        "source": resolved_source,
+        "files": files,
     }
 
 
+def _normalize_modified(value: Any) -> str:
+    text = _optional_text(value)
+    if not text:
+        return ""
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        return text
+    if re.fullmatch(r"\d{14}", text):
+        parsed = datetime.strptime(text, "%Y%m%d%H%M%S").replace(tzinfo=timezone.utc)
+        return parsed.strftime("%Y-%m-%dT%H:%M:%SZ")
+    candidate = f"{text[:-1]}+00:00" if text.endswith("Z") else text
+    try:
+        parsed = datetime.fromisoformat(candidate)
+    except ValueError:
+        return text
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    else:
+        parsed = parsed.astimezone(timezone.utc)
+    return parsed.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def _metadata_matches_existing(existing: Mapping[str, Any] | None, selected: Sequence[Mapping[str, Any]]) -> bool:
-    """Avoid downloads only when filename, size and remote modification match."""
+    """Avoid downloads only when filename, size, remote modification and ETag match."""
 
     if not existing:
         return False
@@ -681,45 +897,85 @@ def _metadata_matches_existing(existing: Mapping[str, Any] | None, selected: Seq
     for item in selected:
         group = _optional_text(item.get("group")).upper()
         stored = stored_groups.get(group, {})
-        size, modified = item.get("size"), _optional_text(item.get("modified"))
+        size = item.get("size")
+        modified = _normalize_modified(item.get("modified"))
+        stored_modified = _normalize_modified(stored.get("modified"))
         if size is None or not modified:
             return False
-        if str(stored.get("filename")) != str(item.get("name")) or stored.get("size") != size or _optional_text(stored.get("modified")) != modified:
+        if str(stored.get("filename")) != str(item.get("name")) or stored.get("size") != size or stored_modified != modified:
+            return False
+        stored_etag = _optional_text(stored.get("etag"))
+        item_etag = _optional_text(item.get("etag"))
+        if stored_etag and item_etag and stored_etag != item_etag:
             return False
     return True
 
 
 async def _download_selected_files(selected: Sequence[Mapping[str, Any]], private_root: Path) -> tuple[dict[str, list[dict[str, Any]]], list[dict[str, Any]]]:
-    """Download the exact remote objects discovered from FTP, hash, then retain raw DBC."""
+    """Download the exact remote objects discovered from FTP or mirror, hash, then retain raw DBC."""
 
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    staging_dir = private_root / "staging" / run_id
     rows_by_group: dict[str, list[dict[str, Any]]] = {}
     sources: list[dict[str, Any]] = []
     competence = _selected_competence(selected)
-    for selected_file in selected:
-        group = _optional_text(selected_file.get("group")).upper()
-        remote = selected_file.get("raw")
-        if remote is None or not hasattr(remote, "download"):
-            raise SnapshotValidationError(f"objeto remoto FTP inválido para {group}")
-        filename = _as_text(selected_file.get("name"), "nome do arquivo")
-        staging_path = private_root / "staging" / run_id / filename
-        local = await remote.download(output=staging_path)
-        local_path = Path(getattr(local, "path", staging_path))
-        if not local_path.is_file():
-            raise SnapshotValidationError(f"download FTP não materializou {filename}")
-        table = await local.load()
-        digest = _file_digest(local_path)
-        raw_path = private_root / "raw" / competence / group / digest / filename
-        if raw_path.exists():
-            if _file_digest(raw_path) != digest:
-                raise SnapshotValidationError(f"artefato bruto imutável diverge: {raw_path}")
-            local_path.unlink(missing_ok=True)
-        else:
-            raw_path.parent.mkdir(parents=True, exist_ok=True)
-            os.replace(local_path, raw_path)
-        rows_by_group[group] = _records(table)
-        sources.append({"group": group, "filename": filename, "sha256": digest, "size": raw_path.stat().st_size, "modified": _optional_text(selected_file.get("modified"))})
+    try:
+        for selected_file in selected:
+            group = _optional_text(selected_file.get("group")).upper()
+            remote = selected_file.get("raw")
+            if remote is None or not hasattr(remote, "download"):
+                raise SnapshotValidationError(f"objeto remoto inválido para {group}")
+            filename = _as_text(selected_file.get("name"), "nome do arquivo")
+            staging_dir.mkdir(parents=True, exist_ok=True)
+            staging_path = staging_dir / filename
+            local = await remote.download(output=staging_path)
+            local_path = Path(getattr(local, "path", staging_path))
+            if not local_path.is_file():
+                raise SnapshotValidationError(f"download não materializou {filename}")
+            table = await local.load()
+            digest = _file_digest(local_path)
+            raw_path = private_root / "raw" / competence / group / digest / filename
+            if raw_path.exists():
+                if _file_digest(raw_path) != digest:
+                    raise SnapshotValidationError(f"artefato bruto imutável diverge: {raw_path}")
+                local_path.unlink(missing_ok=True)
+            else:
+                raw_path.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(local_path, raw_path)
+            rows_by_group[group] = _records(table)
+            source_entry: dict[str, Any] = {
+                "group": group,
+                "filename": filename,
+                "sha256": digest,
+                "size": raw_path.stat().st_size,
+                "modified": _optional_text(selected_file.get("modified")),
+            }
+            etag = _optional_text(selected_file.get("etag"))
+            if etag:
+                source_entry["etag"] = etag
+            sources.append(source_entry)
+    finally:
+        shutil.rmtree(staging_dir, ignore_errors=True)
     return rows_by_group, sources
+
+
+async def _reuse_or_download_selected(
+    selected: Sequence[Mapping[str, Any]],
+    private_root: Path,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    target = _selected_competence(selected)
+    existing = _read_manifest(private_root).get("competencies", {}).get(target)
+    if _metadata_matches_existing(existing, selected):
+        snapshot_path = Path(existing["snapshot_path"])
+        if snapshot_path.is_file():
+            snapshot = json.loads(snapshot_path.read_text(encoding="utf-8"))
+            sources = [{"group": group, **details} for group, details in existing["groups"].items()]
+            return snapshot, sources
+    rows, sources = await _download_selected_files(selected, private_root)
+    try:
+        return normalize_tables(rows["ST"], rows["PF"], target), sources
+    except SnapshotValidationError as error:
+        raise _PostAcquisitionValidationError(str(error)) from error
 
 
 async def _fetch_or_reuse_from_ftp(competence: str | None, private_root: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -728,20 +984,11 @@ async def _fetch_or_reuse_from_ftp(competence: str | None, private_root: Path) -
         from pysus.api.ftp.client import FTP
     except ImportError as error:
         raise RuntimeError("PySUS 2.11.2 não está instalado; instale workers/cnes-sync/requirements.txt") from error
-    ftp = FTP()
+    ftp = FTP(timeout=DEFAULT_FTP_TIMEOUT_SECONDS)
     await ftp.connect()
     try:
         selected = await discover_cnes_files_from_client(ftp, competence)
-        target = _selected_competence(selected)
-        existing = _read_manifest(private_root).get("competencies", {}).get(target)
-        if _metadata_matches_existing(existing, selected):
-            snapshot_path = Path(existing["snapshot_path"])
-            if snapshot_path.is_file():
-                snapshot = json.loads(snapshot_path.read_text(encoding="utf-8"))
-                sources = [{"group": group, **details} for group, details in existing["groups"].items()]
-                return snapshot, sources
-        rows, sources = await _download_selected_files(selected, private_root)
-        return normalize_tables(rows["ST"], rows["PF"], target), sources
+        return await _reuse_or_download_selected(selected, private_root)
     finally:
         close = getattr(ftp, "close", None)
         if close is not None:
@@ -750,9 +997,39 @@ async def _fetch_or_reuse_from_ftp(competence: str | None, private_root: Path) -
                 await result
 
 
+async def _fetch_or_reuse_from_source(
+    competence: str | None,
+    private_root: Path,
+) -> tuple[dict[str, Any], list[dict[str, Any]], str]:
+    try:
+        snapshot, sources = await _fetch_or_reuse_from_ftp(competence, private_root)
+        return snapshot, sources, "DATASUS_FTP"
+    except _PostAcquisitionValidationError:
+        raise
+    except Exception as ftp_err:
+        try:
+            selected = await asyncio.to_thread(discover_cnes_files_from_mirror, competence)
+        except SnapshotValidationError as mirror_err:
+            if competence is not None:
+                raise
+            raise RuntimeError(f"Falha no FTP DATASUS ({ftp_err}) e no espelho S3 ({mirror_err})") from mirror_err
+        except Exception as mirror_err:
+            raise RuntimeError(f"Falha no FTP DATASUS ({ftp_err}) e no espelho S3 ({mirror_err})") from mirror_err
+        try:
+            snapshot, sources = await _reuse_or_download_selected(selected, private_root)
+        except _PostAcquisitionValidationError:
+            raise
+        except SnapshotValidationError:
+            raise
+        except Exception as mirror_err:
+            raise RuntimeError(f"Falha no FTP DATASUS ({ftp_err}) e no download do espelho S3 ({mirror_err})") from mirror_err
+        return snapshot, sources, "DATASUS_S3_MIRROR"
+
+
 def sync_competence(competence: str | None, private_root: Path, public_root: Path | None) -> dict[str, Any]:
-    snapshot, sources = asyncio.run(_fetch_or_reuse_from_ftp(competence, private_root))
-    return publish_snapshot(snapshot, sources, private_root, public_root)
+    snapshot, sources, source_origin = asyncio.run(_fetch_or_reuse_from_source(competence, private_root))
+    result = publish_snapshot(snapshot, sources, private_root, public_root, source=source_origin)
+    return {**result, "competence": snapshot["competence"], "source": source_origin}
 
 
 def _month_range(start: str, end: str) -> list[str]:
@@ -772,7 +1049,7 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument("--private-root", type=Path, default=DEFAULT_PRIVATE_ROOT)
     parser.add_argument("--public-root", type=Path, default=DEFAULT_PUBLIC_ROOT)
     commands = parser.add_subparsers(dest="command", required=True)
-    check = commands.add_parser("check", help="descobre ST/PF no FTP sem publicar")
+    check = commands.add_parser("check", help="descobre ST/PF no FTP/espelho sem publicar")
     check.add_argument("competence", nargs="?", help="AAAAMM; omita para a última competência completa")
     sync = commands.add_parser("sync", help="baixa, valida e publica uma competência")
     sync.add_argument("competence", nargs="?", help="AAAAMM; omita para a última competência completa")
@@ -787,7 +1064,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _parse_args(argv)
     try:
         if args.command == "check":
-            result: Any = _check_result(asyncio.run(discover_cnes_files_from_ftp(args.competence, args.private_root)))
+            selected, source_origin = asyncio.run(discover_cnes_files(args.competence, args.private_root))
+            result: Any = _check_result(selected, source=source_origin)
         elif args.command == "sync":
             result = sync_competence(args.competence, args.private_root, args.public_root)
         elif args.command == "rebuild-public":
