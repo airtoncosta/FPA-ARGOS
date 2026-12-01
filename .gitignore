@@ -45,8 +45,5 @@ __pycache__/
 *.pyc
 .venv/
 
-# GitHub Actions workflows (requer permissão workflow separada)
-.github/
-
 # Plugins instalados localmente
 .agents/plugins/

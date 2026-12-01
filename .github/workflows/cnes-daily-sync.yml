@@ -1,0 +1,84 @@
+name: CNES Daily Sync
+
+on:
+  schedule:
+    - cron: '0 9 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cnes-daily-sync
+  cancel-in-progress: false
+
+jobs:
+  sync-cnes:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: 'workers/cnes-sync/requirements.txt'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Validate CNES_SNAPSHOT_KEY secret
+        env:
+          CNES_SNAPSHOT_KEY: ${{ secrets.CNES_SNAPSHOT_KEY }}
+        run: |
+          if [ -z "${CNES_SNAPSHOT_KEY}" ]; then
+            echo "ERROR: Secret CNES_SNAPSHOT_KEY nao configurado no repositorio." >&2
+            exit 1
+          fi
+
+      - name: Install Python worker dependencies
+        run: python -m pip install --upgrade pip && python -m pip install -r workers/cnes-sync/requirements.txt
+
+      - name: Sync CNES Bacabal from DATASUS (FTP + S3 mirror fallback)
+        run: python workers/cnes-sync/cnes_sync.py sync
+
+      - name: Package encrypted CNES snapshots
+        env:
+          CNES_SNAPSHOT_KEY: ${{ secrets.CNES_SNAPSHOT_KEY }}
+        run: node scripts/package_cnes_encrypted.js
+
+      - name: Upload encrypted CNES snapshots to Supabase (optional)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          CNES_SNAPSHOT_KEY: ${{ secrets.CNES_SNAPSHOT_KEY }}
+        run: |
+          if [ -n "${SUPABASE_URL}" ] && [ -n "${SUPABASE_SERVICE_ROLE_KEY}" ]; then
+            node scripts/upload_cnes_snapshots_supabase.js
+          else
+            echo "Secrets do Supabase nao configurados; upload opcional ignorado."
+          fi
+
+      - name: Verify encrypted store and Vercel API tests
+        env:
+          CNES_SNAPSHOT_KEY: ${{ secrets.CNES_SNAPSHOT_KEY }}
+        run: |
+          if [ -n "$(git status --porcelain data/cnes-encrypted/)" ]; then
+            node --test test/cnes-encrypted-store.test.js test/cnes-vercel-api.test.js
+          fi
+
+      - name: Commit and push updated encrypted CNES snapshots
+        run: |
+          if [ -n "$(git status --porcelain data/cnes-encrypted/)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/cnes-encrypted/
+            git commit -m "chore(cnes): atualizar snapshots cifrados"
+            git push
+          else
+            echo "Nenhuma alteracao nos snapshots cifrados do CNES."
+          fi
