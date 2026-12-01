@@ -240,9 +240,27 @@ const LoginModule = {
         const togglePassword = document.getElementById('toggle-password-visibility');
         const btnLogout = document.getElementById('btnLogout');
 
+        // Limpar estado triste/erro do olho ao digitar novamente
+        const clearDeniedState = () => {
+            const loginContainer = document.getElementById('login-container');
+            const loginErrorMsg = document.getElementById('login-error-msg');
+            if (loginContainer) {
+                loginContainer.classList.remove('is-denied', 'is-trembling');
+            }
+            if (loginErrorMsg) {
+                loginErrorMsg.classList.add('hidden');
+            }
+        };
+
+        const usernameInput = document.getElementById('login-username');
+        if (usernameInput) {
+            usernameInput.addEventListener('input', clearDeniedState);
+        }
+
         // Validação dinâmica de complexidade da senha ao digitar
         if (passwordInput) {
             passwordInput.addEventListener('input', () => {
+                clearDeniedState();
                 const val = passwordInput.value;
                 this.validatePasswordRules(val);
             });
@@ -498,7 +516,10 @@ const LoginModule = {
         document.body.classList.add('logged-in');
 
         const loginContainer = document.getElementById('login-container');
-        if (loginContainer) loginContainer.classList.add('hidden');
+        if (loginContainer) {
+            loginContainer.classList.add('hidden');
+            loginContainer.classList.remove('is-denied', 'is-trembling', 'is-eye-closing', 'is-eye-opening');
+        }
 
         this.resetInactivityTimer();
 
@@ -755,7 +776,9 @@ const LoginModule = {
         document.body.classList.remove('logged-in');
 
         const loginContainer = document.getElementById('login-container');
-        if (loginContainer) loginContainer.classList.remove('hidden');
+        if (loginContainer) {
+            loginContainer.classList.remove('hidden', 'is-denied', 'is-trembling', 'is-eye-closing', 'is-eye-opening');
+        }
 
         // Resetar formulário
         const loginForm = document.getElementById('login-form');
@@ -869,19 +892,14 @@ const LoginModule = {
     showToast(msg, type = '') {
         const loginContainer = document.getElementById('login-container');
         const loginErrorMsg = document.getElementById('login-error-msg');
-        const loginCard = document.querySelector('.login-card');
 
-        // Se a tela de login estiver visível, mostra o erro dentro dela
-        if (loginContainer && !loginContainer.classList.contains('hidden') && loginErrorMsg) {
+        // Se a tela de login estiver visível, mostra erros/avisos dentro dela, acende o anel vermelho e dispara o tremor
+        if ((type === 'error' || type === 'warn') && loginContainer && !loginContainer.classList.contains('hidden') && loginErrorMsg) {
             loginErrorMsg.textContent = msg;
             loginErrorMsg.classList.remove('hidden');
-
-            // Adicionar shake effect se for erro ou aviso
-            if (loginCard && (type === 'error' || type === 'warn')) {
-                loginCard.classList.remove('shake');
-                void loginCard.offsetWidth; // Força o reflow do DOM para reiniciar a animação
-                loginCard.classList.add('shake');
-            }
+            loginContainer.classList.remove('is-denied', 'is-trembling');
+            void loginContainer.offsetWidth; // Reinicia o tremor a cada tentativa inválida
+            loginContainer.classList.add('is-denied', 'is-trembling');
             return;
         }
 

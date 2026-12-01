@@ -17,6 +17,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     bindLogoUpload();
     bindReports();
     bindSupabase(); // Inicializa o controle do modal e ações do Supabase
+    bindHeaderCompetenciaPopover();
 
     // Inicializar Central de Produções BPA
     if (window.BpaModule && typeof window.BpaModule.init === 'function') {
@@ -76,8 +77,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                 // Indica que o Supabase está conectado e ativo mudando a aparência do botão
                 const btnCloud = document.getElementById('btnConfigSupabase');
                 if (btnCloud) {
-                    btnCloud.style.backgroundColor = 'rgba(62, 207, 142, 0.15)';
-                    btnCloud.style.borderColor = '#3ecf8e';
+                    btnCloud.style.backgroundColor = 'rgba(16, 185, 129, 0.16)';
+                    btnCloud.style.borderColor = 'rgba(52, 211, 153, 0.45)';
                 }
             } catch (cloudErr) {
                 console.error("Erro de sincronização inicial com Supabase:", cloudErr);
@@ -724,6 +725,105 @@ window.getFinanciamentoTooltip = getFinanciamentoTooltip;
 window.getComplexidadeTooltip = getComplexidadeTooltip;
 window.enrichProcedimentosWithSigtap = enrichProcedimentosWithSigtap;
 
+/**
+ * Formata uma lista de competências ("JAN/2026, FEV/2026, ...") em intervalo compacto
+ * para exibição na cápsula do cabeçalho, preservando a lista completa para o popover.
+ */
+function formatCompetenciaSummary(rawCompetencia) {
+    const raw = String(rawCompetencia || '').trim();
+    if (!raw || raw === 'Sem dados' || raw === 'Sem competência') {
+        return { display: raw || 'Sem competência', items: [] };
+    }
+
+    const items = raw.split(',').map(s => s.trim()).filter(Boolean);
+    if (items.length <= 1) {
+        const single = items[0] || raw;
+        const parts = single.split('/');
+        const display = parts.length === 2 ? `${parts[0].trim()} / ${parts[1].trim()}` : single;
+        return { display, items: items.length ? items : [raw] };
+    }
+
+    const firstParts = items[0].split('/');
+    const lastParts = items[items.length - 1].split('/');
+    let display;
+    if (firstParts.length === 2 && lastParts.length === 2) {
+        const [fMes, fAno] = firstParts.map(p => p.trim());
+        const [lMes, lAno] = lastParts.map(p => p.trim());
+        display = fAno === lAno ? `${fMes}–${lMes} / ${fAno}` : `${fMes}/${fAno} – ${lMes}/${lAno}`;
+    } else {
+        display = `${items[0]} – ${items[items.length - 1]}`;
+    }
+
+    return { display, items };
+}
+
+function updateHeaderCompetenciaUI(rawCompetencia) {
+    const lblComp = document.getElementById('lblCompetencia');
+    const lblCount = document.getElementById('lblCompetenciaCount');
+    const chevron = document.getElementById('iconCompetenciaChevron');
+    const btnComp = document.getElementById('headerCompetencia');
+    const popover = document.getElementById('headerCompetenciaPopover');
+    const listEl = document.getElementById('headerCompetenciaList');
+
+    const { display, items } = formatCompetenciaSummary(rawCompetencia);
+    if (lblComp) lblComp.textContent = display;
+
+    const hasMultiple = items.length > 1;
+    if (lblCount) {
+        lblCount.textContent = hasMultiple ? `${items.length} comp.` : '';
+        lblCount.classList.toggle('hidden', !hasMultiple);
+    }
+    if (chevron) {
+        chevron.classList.toggle('hidden', !hasMultiple);
+    }
+    if (btnComp) {
+        btnComp.title = hasMultiple ? items.join(', ') : display;
+        if (!hasMultiple) btnComp.setAttribute('aria-expanded', 'false');
+    }
+    if (popover && !hasMultiple) {
+        popover.classList.add('hidden');
+    }
+    if (listEl) {
+        listEl.innerHTML = '';
+        items.forEach((item, idx) => {
+            const chip = document.createElement('span');
+            chip.className = idx === items.length - 1 ? 'popover-comp-item latest' : 'popover-comp-item';
+            chip.textContent = item;
+            listEl.appendChild(chip);
+        });
+    }
+}
+
+function bindHeaderCompetenciaPopover() {
+    const btnComp = document.getElementById('headerCompetencia');
+    const popover = document.getElementById('headerCompetenciaPopover');
+    const listEl = document.getElementById('headerCompetenciaList');
+    if (!btnComp || !popover) return;
+
+    const closePopover = () => {
+        popover.classList.add('hidden');
+        btnComp.setAttribute('aria-expanded', 'false');
+    };
+
+    btnComp.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!listEl || listEl.children.length <= 1) return;
+        const willOpen = popover.classList.contains('hidden');
+        popover.classList.toggle('hidden', !willOpen);
+        btnComp.setAttribute('aria-expanded', String(willOpen));
+    });
+
+    document.addEventListener('click', (e) => {
+        if (!e.target.closest('.header-competencia-wrap')) {
+            closePopover();
+        }
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closePopover();
+    });
+}
+
 function loadData(data) {
     if (data && data.procedimentos) {
         enrichProcedimentosWithSigtap(data.procedimentos);
@@ -746,7 +846,7 @@ function loadData(data) {
         window.FnsModule.render();
     }
 
-    document.getElementById('lblCompetencia').textContent = data.competencia || 'Sem competência';
+    updateHeaderCompetenciaUI(data.competencia);
 
     const lblMunicipio = document.getElementById('lblMunicipio');
     if (lblMunicipio) {
