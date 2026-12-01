@@ -440,4 +440,71 @@ test('modal de competências exibe botão de verificação manual no servidor lo
     assert.match(view.innerHTML, /10\/2026/);
 });
 
+test('aba Rede de Estabelecimentos remove Consulta Profissional e filtra estabelecimentos ao digitar na barra slim', async () => {
+    const competencies = [{ codigo: '202610', label: '10/2026', vigente: true }];
+    const payload = published('202610', 40, competencies);
+    payload.estabelecimentos = [
+        {
+            cnes: '2458004',
+            nomeFantasia: 'HOSPITAL MUNICIPAL MARIA SOCORRO',
+            razaoSocial: 'PREFEITURA MUNICIPAL DE BACABAL',
+            tipoUnidade: 'HOSPITAL GERAL',
+            profissionais: []
+        },
+        {
+            cnes: '2458055',
+            nomeFantasia: 'UBS CENTRO DE SAUDE SAO JOSE',
+            razaoSocial: 'PREFEITURA MUNICIPAL DE BACABAL',
+            tipoUnidade: 'POSTO DE SAUDE',
+            profissionais: []
+        }
+    ];
+
+    const listContainer = { innerHTML: '' };
+    const inputEl = { value: '', focused: false, focus() { this.focused = true; } };
+    const clearBtn = { style: { display: 'none' } };
+    const view = { innerHTML: '' };
+    const context = {
+        window: { MUNICIPIOS_BR: { MA: ['BACABAL'] } },
+        document: {
+            getElementById: id => {
+                if (id === 'viewCnes') return view;
+                if (id === 'cnesEstListContainer') return listContainer;
+                if (id === 'inputBuscaEstabelecimento') return inputEl;
+                if (id === 'btnLimparBuscaEstab') return clearBtn;
+                return null;
+            }
+        },
+        localStorage: { getItem: () => null, setItem: () => {} },
+        console,
+        setTimeout: fn => { fn(); return 1; },
+        clearTimeout: () => {},
+        fetch: async () => ({ ok: true, json: async () => payload })
+    };
+    vm.runInNewContext(p134Source, context);
+    vm.runInNewContext(diffSource, context);
+    vm.runInNewContext(moduleSource, context);
+
+    await context.window.CnesModule.carregarDados();
+
+    assert.doesNotMatch(view.innerHTML, /Consulta Profissional e Vínculos/);
+    assert.doesNotMatch(view.innerHTML, /inputBuscaProfissional/);
+    assert.doesNotMatch(view.innerHTML, /Pesquisar Unidade/);
+    assert.match(view.innerHTML, /Consulta Estabelecimento de Saúde/);
+    assert.match(view.innerHTML, /cnes-portal-search-slim/);
+    assert.match(view.innerHTML, /cnes-prof-search-box/);
+    assert.match(view.innerHTML, /oninput="window\.CnesModule\.setEstabelecimentoSearch\(this\.value\)"/);
+
+    context.window.CnesModule.setEstabelecimentoSearch('sao jose');
+    assert.equal(clearBtn.style.display, 'flex');
+    assert.match(listContainer.innerHTML, /UBS CENTRO DE SAUDE SAO JOSE/);
+    assert.doesNotMatch(listContainer.innerHTML, /HOSPITAL MUNICIPAL MARIA SOCORRO/);
+
+    context.window.CnesModule.clearEstabelecimentoSearch();
+    assert.equal(clearBtn.style.display, 'none');
+    assert.equal(inputEl.focused, true);
+    assert.match(listContainer.innerHTML, /HOSPITAL MUNICIPAL MARIA SOCORRO/);
+    assert.match(listContainer.innerHTML, /UBS CENTRO DE SAUDE SAO JOSE/);
+});
+
 

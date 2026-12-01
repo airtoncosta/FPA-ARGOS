@@ -46,7 +46,6 @@ window.CnesModule = (function () {
         filterSus: '',
         filterEscopo: 'mantidos', // 'mantidos' (padrão 49 unidades mantidas) | 'todas' | 'privados'
         filterCategoriaKpi: '', // '' (todos) | 'HOSPITAL_URGENCIA' | 'ATENCAO_BASICA' | 'ESPECIALIDADES_OUTROS'
-        searchProfissional: '',
         tableFilter: {
             search: '',
             perPage: 10,
@@ -1514,53 +1513,49 @@ window.CnesModule = (function () {
     /**
      * Buscas Rápidas
      */
-    function executarBuscaEstabelecimento(e) {
-        if (e) e.preventDefault();
-        const input = document.getElementById('inputBuscaEstabelecimento');
-        const term = input ? input.value.trim().toLowerCase() : '';
-        state.searchEstabelecimento = term;
+    function setEstabelecimentoSearch(val) {
+        state.searchEstabelecimento = val || '';
 
-        if (!term) {
-            state.viewMode = 'portal';
-            render();
-            return;
+        const btnClear = document.getElementById('btnLimparBuscaEstab');
+        if (btnClear) {
+            btnClear.style.display = state.searchEstabelecimento ? 'flex' : 'none';
         }
 
-        const match = state.estabelecimentos.find(u =>
-            u.cnes === term ||
-            (u.cnpj && u.cnpj.replace(/\D/g, '') === term.replace(/\D/g, '')) ||
-            (u.nomeFantasia && u.nomeFantasia.toLowerCase().includes(term)) ||
-            (u.razaoSocial && u.razaoSocial.toLowerCase().includes(term))
-        );
-
-        if (match) {
-            abrirFicha(match.cnes);
+        const dynamicContainer = document.getElementById('cnesEstListContainer');
+        if (dynamicContainer && state.viewMode === 'portal') {
+            atualizarListaEstabelecimentos();
         } else {
-            state.viewMode = 'portal';
             render();
-            if (typeof showToast === 'function') {
-                showToast(`Nenhuma unidade encontrada com o termo "${term}". Exibindo lista filtrada.`, 'info');
-            }
         }
     }
 
-    function executarBuscaProfissional(e) {
-        if (e) e.preventDefault();
-        const input = document.getElementById('inputBuscaProfissional');
-        const term = input ? input.value.trim().toLowerCase() : '';
-        state.searchProfissional = term;
+    function clearEstabelecimentoSearch() {
+        state.searchEstabelecimento = '';
 
-        if (!term) {
-            state.viewMode = 'portal';
-            render();
-            return;
+        const input = document.getElementById('inputBuscaEstabelecimento');
+        if (input) {
+            input.value = '';
+            input.focus();
         }
 
-        state.selectedCnes = null;
-        state.tableFilter.search = term;
-        state.tableFilter.page = 1;
-        state.viewMode = 'profissionais';
-        render();
+        const btnClear = document.getElementById('btnLimparBuscaEstab');
+        if (btnClear) {
+            btnClear.style.display = 'none';
+        }
+
+        const dynamicContainer = document.getElementById('cnesEstListContainer');
+        if (dynamicContainer && state.viewMode === 'portal') {
+            atualizarListaEstabelecimentos();
+        } else {
+            render();
+        }
+    }
+
+    function executarBuscaEstabelecimento(e) {
+        if (e) e.preventDefault();
+        const input = document.getElementById('inputBuscaEstabelecimento');
+        const term = input ? input.value : state.searchEstabelecimento;
+        setEstabelecimentoSearch(term);
     }
 
     /**
@@ -2374,58 +2369,32 @@ window.CnesModule = (function () {
         }
     }
 
-    /**
-     * VISÃO 1: PORTAL DE CONSULTAS E ESTABELECIMENTOS
-     */
-    function renderViewPortal() {
-        // Separação de estabelecimentos por escopo
+    function getEstabelecimentosFiltradosContext() {
         const unidadesMantidas = state.estabelecimentos.filter(u => isUnidadeMantidaMunicipal(u));
         const totalMantidos = unidadesMantidas.length;
         const totalGeral = state.estabelecimentos.length;
+        const searchTerms = normalizarBusca(state.searchEstabelecimento).split(/\s+/).filter(Boolean);
 
-        // Base de cálculo dos KPIs conforme o escopo selecionado
-        const baseKpi = state.filterEscopo === 'mantidos' 
-            ? unidadesMantidas 
-            : (state.filterEscopo === 'privados' ? state.estabelecimentos.filter(u => !isUnidadeMantidaMunicipal(u)) : state.estabelecimentos);
-
-        const totalEst = baseKpi.length;
-        const totalHospUrg = baseKpi.filter(u => getCategoriaUnidade(u) === 'HOSPITAL_URGENCIA').length;
-        const totalAtenBasica = baseKpi.filter(u => getCategoriaUnidade(u) === 'ATENCAO_BASICA').length;
-        const totalEspecOutros = baseKpi.filter(u => getCategoriaUnidade(u) === 'ESPECIALIDADES_OUTROS').length;
-        let totalProfsGeral = 0;
-        baseKpi.forEach(u => {
-            if (u.profissionais) totalProfsGeral += u.profissionais.length;
-        });
-
-        // Filtragem dos estabelecimentos
         const unidadesFiltradas = state.estabelecimentos.filter(u => {
-            // Filtro por escopo da rede
             if (state.filterEscopo === 'mantidos' && !isUnidadeMantidaMunicipal(u)) {
                 return false;
             }
             if (state.filterEscopo === 'privados' && isUnidadeMantidaMunicipal(u)) {
                 return false;
             }
-
-            // Filtro por Categoria clicada no KPI
             if (state.filterCategoriaKpi && getCategoriaUnidade(u) !== state.filterCategoriaKpi) {
                 return false;
             }
-
-            // Busca textual
-            if (state.searchEstabelecimento) {
-                const t = state.searchEstabelecimento.toLowerCase();
-                const matchText = (u.nomeFantasia && u.nomeFantasia.toLowerCase().includes(t)) ||
-                                  (u.razaoSocial && u.razaoSocial.toLowerCase().includes(t)) ||
-                                  (u.cnes && u.cnes.includes(t)) ||
-                                  (u.cnpj && u.cnpj.includes(t));
-                if (!matchText) return false;
+            if (searchTerms.length > 0) {
+                const campos = [u.nomeFantasia, u.razaoSocial, u.cnes, u.cnpj, u.tipoUnidade].filter(Boolean).join(' ');
+                const alvoNorm = normalizarBusca(campos);
+                if (!searchTerms.every(t => alvoNorm.includes(t))) {
+                    return false;
+                }
             }
-
             return true;
         });
 
-        // Ordenação das unidades filtradas
         const sortField = state.establishmentSort.field || 'nomeFantasia';
         const sortOrder = state.establishmentSort.order === 'asc' ? 1 : -1;
 
@@ -2448,151 +2417,15 @@ window.CnesModule = (function () {
             return 0;
         });
 
-        const labelCategoriaAtiva = state.filterCategoriaKpi === 'HOSPITAL_URGENCIA' 
-            ? 'Hospitais & Urgência' 
+        const labelCategoriaAtiva = state.filterCategoriaKpi === 'HOSPITAL_URGENCIA'
+            ? 'Hospitais & Urgência'
             : (state.filterCategoriaKpi === 'ATENCAO_BASICA' ? 'Atenção Primária / UBS' : (state.filterCategoriaKpi === 'ESPECIALIDADES_OUTROS' ? 'Especialidades & Outros' : ''));
 
+        return { unidadesMantidas, totalMantidos, totalGeral, unidadesFiltradas, sortField, sortOrder, labelCategoriaAtiva };
+    }
+
+    function renderEstabelecimentosListHtml({ totalMantidos, totalGeral, unidadesFiltradas, sortField, sortOrder, labelCategoriaAtiva }) {
         return `
-            <!-- KPIS DA REDE DE SAÚDE MUNICIPAL (CLICÁVEIS E INTERATIVOS) -->
-            <div class="cnes-stats-grid">
-                <div class="cnes-stat-card clickable ${state.filterCategoriaKpi === '' ? 'active-kpi' : ''}" 
-                     onclick="window.CnesModule.toggleFilterCategoriaKpi('')" 
-                     title="Clique para ver todas as unidades do escopo">
-                    <div class="cnes-stat-icon blue"><i class="fas fa-hospital-alt"></i></div>
-                    <div class="cnes-stat-info">
-                        <span class="cnes-stat-val">${totalEst}</span>
-                        <span class="cnes-stat-label">${state.filterEscopo === 'mantidos' ? 'Unidades Mantidas' : 'Estabelecimentos'}</span>
-                    </div>
-                </div>
-
-                <div class="cnes-stat-card clickable ${state.filterCategoriaKpi === 'HOSPITAL_URGENCIA' ? 'active-kpi' : ''}" 
-                     onclick="window.CnesModule.toggleFilterCategoriaKpi('HOSPITAL_URGENCIA')" 
-                     title="Clique para filtrar apenas Hospitais, SAMU e Urgências">
-                    <div class="cnes-stat-icon purple"><i class="fas fa-ambulance"></i></div>
-                    <div class="cnes-stat-info">
-                        <span class="cnes-stat-val">${totalHospUrg}</span>
-                        <span class="cnes-stat-label">Hospitais & Urgência</span>
-                    </div>
-                </div>
-
-                <div class="cnes-stat-card clickable ${state.filterCategoriaKpi === 'ATENCAO_BASICA' ? 'active-kpi' : ''}" 
-                     onclick="window.CnesModule.toggleFilterCategoriaKpi('ATENCAO_BASICA')" 
-                     title="Clique para filtrar apenas Centros de Saúde e UBS">
-                    <div class="cnes-stat-icon green"><i class="fas fa-clinic-medical"></i></div>
-                    <div class="cnes-stat-info">
-                        <span class="cnes-stat-val">${totalAtenBasica}</span>
-                        <span class="cnes-stat-label">Atenção Primária / UBS</span>
-                    </div>
-                </div>
-
-                <div class="cnes-stat-card clickable ${state.filterCategoriaKpi === 'ESPECIALIDADES_OUTROS' ? 'active-kpi' : ''}" 
-                     onclick="window.CnesModule.toggleFilterCategoriaKpi('ESPECIALIDADES_OUTROS')" 
-                     title="Clique para filtrar Policlínica, Especialidades, CAPS/CAPSi e Outros">
-                    <div class="cnes-stat-icon teal"><i class="fas fa-stethoscope"></i></div>
-                    <div class="cnes-stat-info">
-                        <span class="cnes-stat-val">${totalEspecOutros}</span>
-                        <span class="cnes-stat-label">Especialidades & Outros</span>
-                    </div>
-                </div>
-
-                <div class="cnes-stat-card clickable" 
-                     onclick="window.CnesModule.abrirModuloProfissionais(null)" 
-                     title="Clique para abrir o módulo de colaboradores da rede">
-                    <div class="cnes-stat-icon orange"><i class="fas fa-user-md"></i></div>
-                    <div class="cnes-stat-info">
-                        <span class="cnes-stat-val">${totalProfsGeral}</span>
-                        <span class="cnes-stat-label">Vínculos de Profissionais</span>
-                    </div>
-                </div>
-            </div>
-
-            <!-- PORTAL DE DUPLA CONSULTA OFICIAL CNES (ESTABELECIMENTO & PROFISSIONAL MEIO A MEIO) -->
-            <div class="cnes-search-portals-wrapper">
-                
-                <!-- 1. CONSULTA ESTABELECIMENTO (TOPO ROXO DATASUS - 50%) -->
-                <div class="cnes-portal-box">
-                    <div class="cnes-portal-stripe-purple"></div>
-                    <div class="cnes-portal-inner">
-                        <h2 class="cnes-portal-title-purple">Consulta Estabelecimento de Saúde</h2>
-                        <form class="cnes-portal-form" onsubmit="window.CnesModule.executarBuscaEstabelecimento(event)">
-                            <input type="text" id="inputBuscaEstabelecimento" class="cnes-portal-input" 
-                                   placeholder="Nome Fantasia / Razão Social / Código CNES / CNPJ" 
-                                   value="${state.searchEstabelecimento}">
-                            <button type="submit" class="cnes-btn-search">
-                                <i class="fas fa-search"></i> Pesquisar Unidade
-                            </button>
-                        </form>
-                    </div>
-                </div>
-
-                <!-- 2. CONSULTA PROFISSIONAL (TOPO LARANJA DATASUS - 50%) -->
-                <div class="cnes-portal-box">
-                    <div class="cnes-portal-stripe-orange"></div>
-                    <div class="cnes-portal-inner">
-                        <h2 class="cnes-portal-title-orange">Consulta Profissional e Vínculos</h2>
-                        <form class="cnes-portal-form" onsubmit="window.CnesModule.executarBuscaProfissional(event)">
-                            <input type="text" id="inputBuscaProfissional" class="cnes-portal-input" 
-                                   placeholder="Nome do Profissional / Cartão SUS (CNS) / CPF / CBO" 
-                                   value="${state.searchProfissional}">
-                            <button type="submit" class="cnes-btn-search" style="background: #c2410c;">
-                                <i class="fas fa-user-search"></i> Pesquisar Profissional
-                            </button>
-                        </form>
-                    </div>
-                </div>
-
-            </div>
-
-            <!-- BARRA DE FILTROS & VISUALIZAÇÃO EM APENAS UMA LINHA -->
-            <div class="cnes-toolbar-est-single-line">
-                <div class="cnes-toolbar-left">
-                    <!-- SELETOR DE ESCOPO DA REDE (PADRÃO: MANTIDOS) -->
-                    <div class="cnes-escopo-wrapper">
-                        <span class="cnes-escopo-label">
-                            <i class="fas fa-building-shield"></i> Escopo:
-                        </span>
-                        <select class="cnes-escopo-select" 
-                                onchange="window.CnesModule.setFilterEscopo(this.value)">
-                            <option value="mantidos" ${state.filterEscopo === 'mantidos' ? 'selected' : ''}>
-                                🏥 Rede Municipal Mantida (${totalMantidos} Unidades)
-                            </option>
-                            <option value="todas" ${state.filterEscopo === 'todas' ? 'selected' : ''}>
-                                🌐 Toda a Rede Homologada (${totalGeral} Estabelecimentos)
-                            </option>
-                            <option value="privados" ${state.filterEscopo === 'privados' ? 'selected' : ''}>
-                                🏢 Privados / Conveniados / Filantrópicos (${totalGeral - totalMantidos})
-                            </option>
-                        </select>
-                    </div>
-
-                    ${state.filterCategoriaKpi ? `
-                        <div class="cnes-active-filter-pill">
-                            <span><i class="fas fa-filter"></i> Categoria: <strong>${labelCategoriaAtiva}</strong></span>
-                            <button type="button" onclick="window.CnesModule.toggleFilterCategoriaKpi('')" title="Remover filtro de categoria">
-                                <i class="fas fa-times"></i>
-                            </button>
-                        </div>
-                    ` : ''}
-                </div>
-
-                <div class="cnes-toolbar-right">
-                    <div class="cnes-view-mode-toggle">
-                        <button class="${state.establishmentViewMode === 'cards' ? 'active' : ''}" 
-                                onclick="window.CnesModule.setEstablishmentViewMode('cards')" title="Visualização em Cartões">
-                            <i class="fas fa-th-large"></i> Cartões
-                        </button>
-                        <button class="${state.establishmentViewMode === 'table' ? 'active' : ''}" 
-                                onclick="window.CnesModule.setEstablishmentViewMode('table')" title="Visualização em Tabela">
-                            <i class="fas fa-table"></i> Tabela
-                        </button>
-                    </div>
-
-                    <button class="cnes-btn-outline" onclick="window.CnesModule.abrirModuloProfissionais(null)" title="Ver todos os colaboradores cadastrados na rede municipal">
-                        <i class="fas fa-users"></i> Ver Todos os Colaboradores
-                    </button>
-                </div>
-            </div>
-
             <!-- CABEÇALHO DA LISTAGEM DE UNIDADES -->
             <div class="cnes-section-header">
                 <div class="cnes-section-title">
@@ -2716,6 +2549,177 @@ window.CnesModule = (function () {
                     </table>
                 </div>
             `}
+        `;
+    }
+
+    function atualizarListaEstabelecimentos() {
+        const dynamicContainer = document.getElementById('cnesEstListContainer');
+        if (!dynamicContainer) {
+            render();
+            return;
+        }
+        const ctx = getEstabelecimentosFiltradosContext();
+        dynamicContainer.innerHTML = renderEstabelecimentosListHtml(ctx);
+    }
+
+    /**
+     * VISÃO 1: PORTAL DE CONSULTAS E ESTABELECIMENTOS
+     */
+    function renderViewPortal() {
+        const listCtx = getEstabelecimentosFiltradosContext();
+        const { unidadesMantidas, totalMantidos, totalGeral, labelCategoriaAtiva } = listCtx;
+
+        // Base de cálculo dos KPIs conforme o escopo selecionado
+        const baseKpi = state.filterEscopo === 'mantidos'
+            ? unidadesMantidas
+            : (state.filterEscopo === 'privados' ? state.estabelecimentos.filter(u => !isUnidadeMantidaMunicipal(u)) : state.estabelecimentos);
+
+        const totalEst = baseKpi.length;
+        const totalHospUrg = baseKpi.filter(u => getCategoriaUnidade(u) === 'HOSPITAL_URGENCIA').length;
+        const totalAtenBasica = baseKpi.filter(u => getCategoriaUnidade(u) === 'ATENCAO_BASICA').length;
+        const totalEspecOutros = baseKpi.filter(u => getCategoriaUnidade(u) === 'ESPECIALIDADES_OUTROS').length;
+        let totalProfsGeral = 0;
+        baseKpi.forEach(u => {
+            if (u.profissionais) totalProfsGeral += u.profissionais.length;
+        });
+
+        return `
+            <!-- KPIS DA REDE DE SAÚDE MUNICIPAL (CLICÁVEIS E INTERATIVOS) -->
+            <div class="cnes-stats-grid">
+                <div class="cnes-stat-card clickable ${state.filterCategoriaKpi === '' ? 'active-kpi' : ''}"
+                     onclick="window.CnesModule.toggleFilterCategoriaKpi('')"
+                     title="Clique para ver todas as unidades do escopo">
+                    <div class="cnes-stat-icon blue"><i class="fas fa-hospital-alt"></i></div>
+                    <div class="cnes-stat-info">
+                        <span class="cnes-stat-val">${totalEst}</span>
+                        <span class="cnes-stat-label">${state.filterEscopo === 'mantidos' ? 'Unidades Mantidas' : 'Estabelecimentos'}</span>
+                    </div>
+                </div>
+
+                <div class="cnes-stat-card clickable ${state.filterCategoriaKpi === 'HOSPITAL_URGENCIA' ? 'active-kpi' : ''}"
+                     onclick="window.CnesModule.toggleFilterCategoriaKpi('HOSPITAL_URGENCIA')"
+                     title="Clique para filtrar apenas Hospitais, SAMU e Urgências">
+                    <div class="cnes-stat-icon purple"><i class="fas fa-ambulance"></i></div>
+                    <div class="cnes-stat-info">
+                        <span class="cnes-stat-val">${totalHospUrg}</span>
+                        <span class="cnes-stat-label">Hospitais & Urgência</span>
+                    </div>
+                </div>
+
+                <div class="cnes-stat-card clickable ${state.filterCategoriaKpi === 'ATENCAO_BASICA' ? 'active-kpi' : ''}"
+                     onclick="window.CnesModule.toggleFilterCategoriaKpi('ATENCAO_BASICA')"
+                     title="Clique para filtrar apenas Centros de Saúde e UBS">
+                    <div class="cnes-stat-icon green"><i class="fas fa-clinic-medical"></i></div>
+                    <div class="cnes-stat-info">
+                        <span class="cnes-stat-val">${totalAtenBasica}</span>
+                        <span class="cnes-stat-label">Atenção Primária / UBS</span>
+                    </div>
+                </div>
+
+                <div class="cnes-stat-card clickable ${state.filterCategoriaKpi === 'ESPECIALIDADES_OUTROS' ? 'active-kpi' : ''}"
+                     onclick="window.CnesModule.toggleFilterCategoriaKpi('ESPECIALIDADES_OUTROS')"
+                     title="Clique para filtrar Policlínica, Especialidades, CAPS/CAPSi e Outros">
+                    <div class="cnes-stat-icon teal"><i class="fas fa-stethoscope"></i></div>
+                    <div class="cnes-stat-info">
+                        <span class="cnes-stat-val">${totalEspecOutros}</span>
+                        <span class="cnes-stat-label">Especialidades & Outros</span>
+                    </div>
+                </div>
+
+                <div class="cnes-stat-card clickable"
+                     onclick="window.CnesModule.abrirModuloProfissionais(null)"
+                     title="Clique para abrir o módulo de colaboradores da rede">
+                    <div class="cnes-stat-icon orange"><i class="fas fa-user-md"></i></div>
+                    <div class="cnes-stat-info">
+                        <span class="cnes-stat-val">${totalProfsGeral}</span>
+                        <span class="cnes-stat-label">Vínculos de Profissionais</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- CONSULTA ESTABELECIMENTO DE SAÚDE (SLIM, CENTRALIZADA E AO VIVO) -->
+            <div class="cnes-portal-search-slim-wrapper">
+                <div class="cnes-portal-search-slim">
+                    <div class="cnes-portal-stripe-purple"></div>
+                    <div class="cnes-portal-slim-inner">
+                        <div class="cnes-portal-slim-header">
+                            <span class="cnes-portal-slim-title">
+                                <i class="fas fa-hospital-alt"></i> Consulta Estabelecimento de Saúde
+                            </span>
+                        </div>
+                        <form class="cnes-portal-slim-form" onsubmit="window.CnesModule.executarBuscaEstabelecimento(event)">
+                            <div class="cnes-prof-search-box">
+                                <i class="fas fa-search cnes-search-icon"></i>
+                                <input type="text" id="inputBuscaEstabelecimento"
+                                       value="${state.searchEstabelecimento || ''}"
+                                       oninput="window.CnesModule.setEstabelecimentoSearch(this.value)"
+                                       placeholder="Buscar por Nome Fantasia, Razão Social, Código CNES ou CNPJ..."
+                                       autocomplete="off" spellcheck="false">
+                                <button type="button" id="btnLimparBuscaEstab" class="cnes-search-clear-btn"
+                                        style="${state.searchEstabelecimento ? 'display:flex;' : 'display:none;'}"
+                                        onclick="window.CnesModule.clearEstabelecimentoSearch()"
+                                        title="Limpar pesquisa">
+                                    <i class="fas fa-times"></i>
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
+            <!-- BARRA DE FILTROS & VISUALIZAÇÃO EM APENAS UMA LINHA -->
+            <div class="cnes-toolbar-est-single-line">
+                <div class="cnes-toolbar-left">
+                    <!-- SELETOR DE ESCOPO DA REDE (PADRÃO: MANTIDOS) -->
+                    <div class="cnes-escopo-wrapper">
+                        <span class="cnes-escopo-label">
+                            <i class="fas fa-building-shield"></i> Escopo:
+                        </span>
+                        <select class="cnes-escopo-select"
+                                onchange="window.CnesModule.setFilterEscopo(this.value)">
+                            <option value="mantidos" ${state.filterEscopo === 'mantidos' ? 'selected' : ''}>
+                                🏥 Rede Municipal Mantida (${totalMantidos} Unidades)
+                            </option>
+                            <option value="todas" ${state.filterEscopo === 'todas' ? 'selected' : ''}>
+                                🌐 Toda a Rede Homologada (${totalGeral} Estabelecimentos)
+                            </option>
+                            <option value="privados" ${state.filterEscopo === 'privados' ? 'selected' : ''}>
+                                🏢 Privados / Conveniados / Filantrópicos (${totalGeral - totalMantidos})
+                            </option>
+                        </select>
+                    </div>
+
+                    ${state.filterCategoriaKpi ? `
+                        <div class="cnes-active-filter-pill">
+                            <span><i class="fas fa-filter"></i> Categoria: <strong>${labelCategoriaAtiva}</strong></span>
+                            <button type="button" onclick="window.CnesModule.toggleFilterCategoriaKpi('')" title="Remover filtro de categoria">
+                                <i class="fas fa-times"></i>
+                            </button>
+                        </div>
+                    ` : ''}
+                </div>
+
+                <div class="cnes-toolbar-right">
+                    <div class="cnes-view-mode-toggle">
+                        <button class="${state.establishmentViewMode === 'cards' ? 'active' : ''}"
+                                onclick="window.CnesModule.setEstablishmentViewMode('cards')" title="Visualização em Cartões">
+                            <i class="fas fa-th-large"></i> Cartões
+                        </button>
+                        <button class="${state.establishmentViewMode === 'table' ? 'active' : ''}"
+                                onclick="window.CnesModule.setEstablishmentViewMode('table')" title="Visualização em Tabela">
+                            <i class="fas fa-table"></i> Tabela
+                        </button>
+                    </div>
+
+                    <button class="cnes-btn-outline" onclick="window.CnesModule.abrirModuloProfissionais(null)" title="Ver todos os colaboradores cadastrados na rede municipal">
+                        <i class="fas fa-users"></i> Ver Todos os Colaboradores
+                    </button>
+                </div>
+            </div>
+
+            <div id="cnesEstListContainer">
+                ${renderEstabelecimentosListHtml(listCtx)}
+            </div>
         `;
     }
 
@@ -4585,7 +4589,8 @@ window.CnesModule = (function () {
         exportarMovimentacoesCsv: exportarMovimentacoesCsv,
         exportarMovimentacoesPdf: exportarMovimentacoesPdf,
         executarBuscaEstabelecimento: executarBuscaEstabelecimento,
-        executarBuscaProfissional: executarBuscaProfissional,
+        setEstabelecimentoSearch: setEstabelecimentoSearch,
+        clearEstabelecimentoSearch: clearEstabelecimentoSearch,
         setFilterTipoUnidade: setFilterTipoUnidade,
         setFilterGestao: setFilterGestao,
         setFilterSus: setFilterSus,
