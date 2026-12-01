@@ -19,7 +19,9 @@ const { SiasusSyncService } = require('./lib/siasus-sync-service');
 const { createCnesAuthorizer } = require('./lib/cnes-access-control');
 const { readPublishedSnapshotDetails } = require('./lib/cnes-snapshot-store');
 const { startCnesSyncScheduler, resolveCnesPython } = require('./lib/cnes-sync-scheduler');
+const { createCnesSyncRoutesHandler } = require('./lib/cnes-sync-routes');
 const { getRadarScheduler } = require('./lib/radar-scheduler');
+const { createSigtapProxyHandler } = require('./lib/sigtap-proxy');
 
 const PORT = process.env.PORT || 3000;
 const PUBLIC_DIR = path.join(__dirname, 'code_sandbox_light_git_fe61910d_1781185357');
@@ -34,7 +36,13 @@ const globalSiasusSyncService = new SiasusSyncService({
     retentionBdsia: 6
 });
 const globalCnesAuthorizer = createCnesAuthorizer();
+const globalSigtapProxyHandler = createSigtapProxyHandler();
 let globalCnesSyncScheduler = null;
+const handleCnesSyncRoutes = createCnesSyncRoutesHandler({
+    rootDir: __dirname,
+    getScheduler: () => globalCnesSyncScheduler,
+    sendJson: sendJsonResponse
+});
 
 function getRateLimitPolicy(pathname, method) {
     // Tier 1: E-mail & Ações Críticas (5 req / 60s)
@@ -42,11 +50,15 @@ function getRateLimitPolicy(pathname, method) {
         return { category: 'email', limit: 5, windowMs: 60000 };
     }
     // Tier 2: Persistência & Escrita (15 req / 60s)
-    if (pathname === '/api/cnes/salvar' || (pathname === '/api/bpa/email-config' && method === 'POST') || pathname === '/api/siasus/sincronizar' || pathname === '/api/radar/sweep') {
+    if (pathname === '/api/cnes/salvar' || pathname === '/api/cnes/sincronizar' || (pathname === '/api/bpa/email-config' && method === 'POST') || pathname === '/api/siasus/sincronizar' || pathname === '/api/radar/sweep') {
         return { category: 'write', limit: 15, windowMs: 60000 };
     }
+    // Proxy SIGTAP (fichas de procedimentos disparam múltiplas consultas em paralelo)
+    if (pathname === '/api/v1/sigtap' || pathname.startsWith('/api/v1/sigtap/')) {
+        return { category: 'sigtap', limit: 300, windowMs: 60000 };
+    }
     // Tier 3: Proxies Governamentais Federais (60 req / 60s)
-    if (pathname.startsWith('/api/fns/') || pathname.startsWith('/api/cnes/estabelecimentos') || pathname.startsWith('/api/cnes/municipio') || pathname.startsWith('/api/siasus/') || pathname.startsWith('/api/radar/')) {
+    if (pathname.startsWith('/api/fns/') || pathname.startsWith('/api/cnes/estabelecimentos') || pathname.startsWith('/api/cnes/municipio') || pathname === '/api/cnes/sync-status' || pathname.startsWith('/api/siasus/') || pathname.startsWith('/api/radar/')) {
         return { category: 'proxy', limit: 60, windowMs: 60000 };
     }
     // Tier 4: Assets Estáticos e Leituras Gerais (300 req / 60s)
@@ -1273,6 +1285,10 @@ const server = http.createServer(async (req, res) => {
         return;
     }
 
+    if (await handleCnesSyncRoutes(req, res, pathname)) {
+        return;
+    }
+
     // 1.4. Rotas do Módulo de Produções BPA — Envio de E-mail com Anexo Oficial
     if (pathname === '/api/bpa/email-config' && req.method === 'GET') {
         handleCors(res);
@@ -1686,6 +1702,12 @@ const server = http.createServer(async (req, res) => {
         return;
     }
 
+    // 1.10. Proxy local para a API SIGTAP (evita bloqueios de CORS/rede no navegador)
+    if (pathname === '/api/v1/sigtap' || pathname.startsWith('/api/v1/sigtap/')) {
+        await globalSigtapProxyHandler(req, res);
+        return;
+    }
+
     // 2. Servir arquivos estáticos da aplicação
     // CNES carries professional links and must only leave through an authorized API.
     if (pathname === '/cnes_data' || pathname.startsWith('/cnes_data/')) {
@@ -1734,14 +1756,14 @@ const server = http.createServer(async (req, res) => {
             res.setHeader('Vary', 'Accept-Encoding');
             res.writeHead(200, {
                 'Content-Type': contentType,
-                'Cache-Control': 'no-cache'
+                'Cache-Control': 'no-cache, no-store, must-revalidate'
             });
             const readStream = fs.createReadStream(filePath);
             readStream.pipe(compStream.stream).pipe(res);
         } else {
             res.writeHead(200, {
                 'Content-Type': contentType,
-                'Cache-Control': 'no-cache'
+                'Cache-Control': 'no-cache, no-store, must-revalidate'
             });
             const readStream = fs.createReadStream(filePath);
             readStream.pipe(res);

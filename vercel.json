@@ -3,9 +3,18 @@
   "functions": {
     "api/cnes/municipio.js": { "includeFiles": "data/cnes-encrypted/**" },
     "api/cnes/bacabal.js": { "includeFiles": "data/cnes-encrypted/**" },
-    "api/cnes/estabelecimentos.js": { "includeFiles": "data/cnes-encrypted/**" }
+    "api/cnes/estabelecimentos.js": { "includeFiles": "data/cnes-encrypted/**" },
+    "api/cnes/sync-status.js": { "includeFiles": "data/cnes-encrypted/**" }
   },
   "rewrites": [
+    {
+      "source": "/api/v1/sigtap",
+      "destination": "/api/sigtap/proxy"
+    },
+    {
+      "source": "/api/v1/sigtap/:path*",
+      "destination": "/api/sigtap/proxy?__sigtapPath=:path*"
+    },
     {
       "source": "/cnes_data/:path*",
       "destination": "/api/cnes/municipio"
