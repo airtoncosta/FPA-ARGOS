@@ -329,4 +329,115 @@ test('resolve Portaria 134 oficial a partir do mapa DATASUS mesmo sem flag diret
     assert.match(view.innerHTML, /Auditoria Portaria 134 \(1\)/);
 });
 
+test('calcularMovimentacoes envia Authorization Bearer ao buscar competência anterior de Bacabal', async () => {
+    const requested = [];
+    const view = { innerHTML: '' };
+    const context = {
+        window: {
+            MUNICIPIOS_BR: { MA: ['BACABAL'] },
+            SupabaseConfig: { getClient: () => null, getAnonKey: () => 'anon-token-test' }
+        },
+        document: { getElementById: id => id === 'viewCnes' ? view : null },
+        localStorage: { getItem: () => null, setItem: () => {} },
+        console,
+        setTimeout: fn => { fn(); return 1; },
+        clearTimeout: () => {},
+        fetch: async (url, opts = {}) => {
+            requested.push({ url, auth: opts?.headers?.Authorization || '' });
+            if (url.startsWith('/api/cnes/sync-status')) {
+                return {
+                    ok: true,
+                    json: async () => ({
+                        activeCompetence: '202610',
+                        mode: 'local_scheduler',
+                        schedulerEnabled: true,
+                        lastCheckAt: '2026-11-30T10:00:00Z'
+                    })
+                };
+            }
+            const comp = new URL(url, 'http://localhost').searchParams.get('competencia') || '202610';
+            const payload = published(comp, comp === '202610' ? 40 : 20, [
+                { codigo: '202610', label: '10/2026', vigente: true },
+                { codigo: '202609', label: '09/2026', vigente: false }
+            ]);
+            return { ok: true, status: 200, json: async () => payload };
+        }
+    };
+    vm.runInNewContext(p134Source, context);
+    vm.runInNewContext(diffSource, context);
+    vm.runInNewContext(moduleSource, context);
+
+    await context.window.CnesModule.carregarDados();
+    await context.window.CnesModule.abrirMovimentacoes();
+
+    const prevCall = requested.find(item => item.url.includes('competencia=202609'));
+    assert.ok(prevCall, 'Deve consultar competência anterior 202609');
+    assert.equal(prevCall.auth, 'Bearer anon-token-test');
+    assert.match(view.innerHTML, /Auto 24h|Verificação automática/i);
+});
+
+test('modal de competências exibe botão de verificação manual no servidor local e aciona POST /api/cnes/sincronizar', async () => {
+    const calls = [];
+    const view = { innerHTML: '' };
+    let activeComp = '202609';
+    const context = {
+        window: {
+            MUNICIPIOS_BR: { MA: ['BACABAL'] },
+            SupabaseConfig: { getClient: () => null, getAnonKey: () => 'anon-token-test' }
+        },
+        document: { getElementById: id => id === 'viewCnes' ? view : null },
+        localStorage: { getItem: () => null, setItem: () => {} },
+        console,
+        setTimeout: fn => { fn(); return 1; },
+        clearTimeout: () => {},
+        fetch: async (url, opts = {}) => {
+            calls.push({ url, method: opts.method || 'GET', auth: opts.headers?.Authorization || '' });
+            if (url.startsWith('/api/cnes/sync-status')) {
+                return {
+                    ok: true,
+                    json: async () => ({
+                        activeCompetence: activeComp,
+                        mode: 'local_scheduler',
+                        schedulerEnabled: true,
+                        lastCheckAt: '2026-11-30T09:00:00Z'
+                    })
+                };
+            }
+            if (url === '/api/cnes/sincronizar') {
+                activeComp = '202610';
+                return {
+                    ok: true,
+                    json: async () => ({
+                        success: true,
+                        changed: true,
+                        syncStatus: {
+                            activeCompetence: '202610',
+                            mode: 'local_scheduler',
+                            schedulerEnabled: true,
+                            lastCheckAt: '2026-11-30T10:05:00Z'
+                        }
+                    })
+                };
+            }
+            const payload = published(activeComp, 30, [
+                { codigo: activeComp, label: activeComp === '202610' ? '10/2026' : '09/2026', vigente: true }
+            ]);
+            return { ok: true, status: 200, json: async () => payload };
+        }
+    };
+    vm.runInNewContext(p134Source, context);
+    vm.runInNewContext(diffSource, context);
+    vm.runInNewContext(moduleSource, context);
+
+    await context.window.CnesModule.carregarDados();
+    context.window.CnesModule.abrirModalCompetencia();
+    assert.match(view.innerHTML, /Verificar Atualização Agora/);
+
+    await context.window.CnesModule.verificarAtualizacaoCnesAgora();
+    const syncCall = calls.find(c => c.url === '/api/cnes/sincronizar' && c.method === 'POST');
+    assert.ok(syncCall);
+    assert.equal(syncCall.auth, 'Bearer anon-token-test');
+    assert.match(view.innerHTML, /10\/2026/);
+});
+
 

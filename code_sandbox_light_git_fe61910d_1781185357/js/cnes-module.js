@@ -27,6 +27,8 @@ window.CnesModule = (function () {
         competenciaAtiva: '',
         loading: false,
         lastSync: null,
+        syncStatus: null,
+        syncCheckInProgress: false,
         dataSource: 'Oficial DATASUS',
         sourceType: 'unknown',
         isLegacy: false,
@@ -78,6 +80,42 @@ window.CnesModule = (function () {
             return `${s.substring(4, 6)}/${s.substring(0, 4)}`;
         }
         return compStr;
+    }
+
+    function calcularMesAnterior(compStr) {
+        const digits = String(compStr || '').replace(/\D/g, '');
+        if (digits.length !== 6) return '';
+        let year = Number(digits.slice(0, 4));
+        let month = Number(digits.slice(4, 6)) - 1;
+        if (month < 1) {
+            month = 12;
+            year -= 1;
+        }
+        return `${year}${String(month).padStart(2, '0')}`;
+    }
+
+    function formatarDataSync(isoString) {
+        if (!isoString) return 'aguardando verificação';
+        const parsed = new Date(isoString);
+        if (Number.isNaN(parsed.getTime())) return 'aguardando verificação';
+        return parsed.toLocaleString('pt-BR', {
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit'
+        });
+    }
+
+    function resolverCompetenciaAtivaFallback() {
+        if (state.competenciaAtiva) return String(state.competenciaAtiva).trim();
+        const vigente = (state.competencias || []).find(item => item && item.vigente && item.codigo);
+        if (vigente) return String(vigente.codigo).trim();
+        if (state.competencias && state.competencias[0] && state.competencias[0].codigo) {
+            return String(state.competencias[0].codigo).trim();
+        }
+        const now = new Date();
+        return `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`;
     }
 
     // Lista oficial das 49 Unidades de Saúde Mantidas da Gestão Municipal Direta (Prefeitura / Município de Bacabal)
@@ -897,7 +935,7 @@ window.CnesModule = (function () {
         ];
     }
 
-    async function fetchCnesPublicado(endpoint) {
+    async function buildCnesAuthHeaders() {
         const headers = {};
         try {
             const client = window.SupabaseConfig && typeof window.SupabaseConfig.getClient === 'function'
@@ -915,7 +953,11 @@ window.CnesModule = (function () {
         } catch (authErr) {
             console.warn('Sessão Supabase indisponível para consulta CNES:', authErr);
         }
+        return headers;
+    }
 
+    async function fetchCnesPublicado(endpoint) {
+        const headers = await buildCnesAuthHeaders();
         const response = await fetch(endpoint, { headers });
         if (response.status === 401) {
             const error = new Error('A consulta CNES exige uma sessão Supabase válida.');
@@ -1094,6 +1136,9 @@ window.CnesModule = (function () {
                         try { localStorage.setItem(cacheKey, JSON.stringify(res)); } catch (errLS) {}
                     }
                     render();
+                    if (isBacabal) {
+                        await carregarSyncStatus();
+                    }
                     return;
                 } else {
                     console.warn(`Dados da API externa (${res.estabelecimentos.length} itens) não correspondem a ${state.municipio} - IBGE ${state.ibge}. Aplicando base parametrizada.`);
@@ -1113,12 +1158,32 @@ window.CnesModule = (function () {
                 try {
                     const supabaseClient = window.SupabaseConfig.getClient();
                     if (supabaseClient) {
-                        const targetComp = requestedCompetence || '202608';
-                        const { data: sEstabs, error: sErr } = await supabaseClient
-                            .from('cnes_estabelecimentos')
-                            .select('*')
-                            .eq('codigo_ibge', state.ibge)
-                            .eq('competencia', targetComp);
+                        let availableComps = [];
+                        try {
+                            const { data: compRows } = await supabaseClient
+                                .from('cnes_estabelecimentos')
+                                .select('competencia')
+                                .eq('codigo_ibge', state.ibge)
+                                .order('competencia', { ascending: false });
+                            if (Array.isArray(compRows)) {
+                                const seen = new Set();
+                                compRows.forEach(row => {
+                                    const code = String(row && row.competencia ? row.competencia : '').replace(/\D/g, '');
+                                    if (code.length === 6 && !seen.has(code)) {
+                                        seen.add(code);
+                                        availableComps.push(code);
+                                    }
+                                });
+                            }
+                        } catch (_compErr) {}
+                        const targetComp = requestedCompetence || availableComps[0] || state.competenciaAtiva || '';
+                        const { data: sEstabs, error: sErr } = targetComp
+                            ? await supabaseClient
+                                .from('cnes_estabelecimentos')
+                                .select('*')
+                                .eq('codigo_ibge', state.ibge)
+                                .eq('competencia', targetComp)
+                            : { data: null, error: null };
 
                         if (!sErr && sEstabs && sEstabs.length > 0) {
                             let allProfs = [];
@@ -1182,11 +1247,13 @@ window.CnesModule = (function () {
                                 profissionais: profsMap[u.cnes] || []
                             }, state.municipio, state.uf, { allowSynthetic: false, competencia: targetComp }));
 
-                            state.competencias = [
-                                { codigo: '202608', label: '08/2026', vigente: true },
-                                { codigo: '202607', label: '07/2026', vigente: false },
-                                { codigo: '202606', label: '06/2026', vigente: false }
-                            ];
+                            const sortedComps = availableComps.length > 0 ? availableComps : [targetComp];
+                            const latestComp = sortedComps[0];
+                            state.competencias = sortedComps.map(code => ({
+                                codigo: code,
+                                label: formatarCompetencia(code),
+                                vigente: code === latestComp
+                            }));
                             state.competenciaAtiva = targetComp;
                             state.dataSource = 'Supabase Cloud (Oficial CNES)';
                             state.sourceType = 'supabase';
@@ -1623,8 +1690,7 @@ window.CnesModule = (function () {
             return;
         }
 
-        // Competência formatada (ex: '08/2026' para rótulo e '202608' para nome de arquivo)
-        const compAtiva = String(state.competenciaAtiva || '08/2026').trim();
+        const compAtiva = resolverCompetenciaAtivaFallback();
         let compLabel = compAtiva;
         let compFile = compAtiva.replace(/\D/g, '');
         if (compAtiva.includes('/')) {
@@ -2247,6 +2313,15 @@ window.CnesModule = (function () {
                             ${state.ibge === '210120' && state.sourceType === 'published_snapshot' && state.estabelecimentos.some(item => item.nomeFantasiaOrigem === 'arquivo legado de referência')
                                 ? '<span class="cnes-pill-status-online" title="O grupo ST não traz o nome; estes nomes auxiliam a identificação e vêm do arquivo local anterior.">Nomes de referência: arquivo legado</span>'
                                 : ''}
+                            ${state.ibge === '210120' ? (state.syncStatus ? `
+                                <span class="cnes-pill-status-online" title="Verificação automática diária no DATASUS${state.syncStatus.lastCheckAt ? ' — Última checagem: ' + formatarDataSync(state.syncStatus.lastCheckAt) : ''}">
+                                    <i class="fas fa-clock"></i> Auto 24h${state.syncStatus.lastCheckAt ? ` • ${formatarDataSync(state.syncStatus.lastCheckAt)}` : ''}
+                                </span>
+                            ` : `
+                                <span class="cnes-pill-status-online" title="Verificação automática diária a cada 24h">
+                                    <i class="fas fa-clock"></i> Verificação automática 24h
+                                </span>
+                            `) : ''}
                         </div>
                     </div>
                 </div>
@@ -3092,10 +3167,88 @@ window.CnesModule = (function () {
         `;
     }
 
+    async function carregarSyncStatus() {
+        try {
+            const headers = await buildCnesAuthHeaders();
+            const response = await fetch(`/api/cnes/sync-status?t=${Date.now()}`, { headers });
+            if (!response || !response.ok) return null;
+            const payload = await response.json();
+            if (payload && typeof payload === 'object' && (
+                Object.hasOwn(payload, 'mode') ||
+                Object.hasOwn(payload, 'activeCompetence') ||
+                Object.hasOwn(payload, 'schedulerEnabled')
+            )) {
+                state.syncStatus = payload;
+                render();
+                return payload;
+            }
+        } catch (_err) {
+            // Ambiente legado ou offline sem endpoint sync-status
+        }
+        return null;
+    }
+
+    async function verificarAtualizacaoCnesAgora() {
+        if (state.syncCheckInProgress) return null;
+        state.syncCheckInProgress = true;
+        render();
+        try {
+            const headers = {
+                ...(await buildCnesAuthHeaders()),
+                'Content-Type': 'application/json'
+            };
+            const response = await fetch('/api/cnes/sincronizar', {
+                method: 'POST',
+                headers
+            });
+            let payload = null;
+            try {
+                payload = await response.json();
+            } catch (_jsonErr) {
+                payload = null;
+            }
+            if (!response.ok) {
+                if (payload && payload.syncStatus) {
+                    state.syncStatus = payload.syncStatus;
+                }
+                const errMsg = (payload && (payload.error || payload.message)) || `Falha ao verificar atualização CNES (HTTP ${response.status}).`;
+                if (typeof showToast === 'function') showToast(`⚠️ ${errMsg}`, 'error');
+                return payload;
+            }
+            if (payload && payload.syncStatus) {
+                state.syncStatus = payload.syncStatus;
+            }
+            if (payload && payload.running) {
+                if (typeof showToast === 'function') showToast('⏳ Verificação CNES já está em andamento.', 'info');
+                return payload;
+            }
+            const targetComp = (payload && payload.syncStatus && payload.syncStatus.activeCompetence) || '';
+            if (payload && payload.changed) {
+                await carregarDados(targetComp);
+                if (typeof showToast === 'function') showToast(`✅ Base CNES atualizada para ${formatarCompetencia(targetComp)}.`, 'success');
+            } else {
+                await carregarSyncStatus();
+                if (typeof showToast === 'function') showToast('ℹ️ Base CNES já está na competência mais recente.', 'info');
+            }
+            return payload;
+        } catch (err) {
+            if (typeof showToast === 'function') showToast(`⚠️ Erro ao verificar atualização CNES: ${err.message}`, 'error');
+            return null;
+        } finally {
+            state.syncCheckInProgress = false;
+            render();
+        }
+    }
+
     /**
      * MODAL DE SELEÇÃO DE COMPETÊNCIAS HISTÓRICAS
      */
     function renderModalCompetencias() {
+        const sync = state.syncStatus;
+        const canManualSync = sync && sync.mode === 'local_scheduler' && sync.schedulerEnabled !== false;
+        const syncScheduleText = sync && sync.mode === 'ci_scheduled'
+            ? 'Atualização automática diária via GitHub Actions (06:00 BRT)'
+            : 'Verificação automática diária no servidor (a cada 24h)';
         return `
             <div class="cnes-modal-backdrop" onclick="if(event.target === this) window.CnesModule.fecharModalCompetencia()">
                 <div class="cnes-modal-box">
@@ -3107,6 +3260,29 @@ window.CnesModule = (function () {
                         <p style="font-size: 0.85rem; color: #475569; margin-bottom: 1rem;">
                             Selecione uma competência do CNES para auditar a composição dos colaboradores, vínculos e habilitações vigentes naquele período:
                         </p>
+
+                        ${state.ibge === '210120' ? `
+                            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 0.75rem 0.9rem; margin-bottom: 1rem; font-size: 0.8rem; color: #334155;">
+                                <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                                    <span><i class="fas fa-sync-alt" style="color: #0284c7;"></i> <strong>${syncScheduleText}</strong></span>
+                                    ${sync && sync.sourceOrigin ? `<span style="font-size: 0.72rem; background: #e0f2fe; color: #0369a1; padding: 0.15rem 0.45rem; border-radius: 9999px; font-weight: 600;">${sync.sourceOrigin}</span>` : ''}
+                                </div>
+                                <div style="margin-top: 0.35rem; color: #64748b; font-size: 0.76rem;">
+                                    ${sync && sync.lastCheckAt ? `Última checagem: ${formatarDataSync(sync.lastCheckAt)}` : (sync && sync.lastPublishedAt ? `Última publicação: ${formatarDataSync(sync.lastPublishedAt)}` : 'Monitoramento diário ativo')}
+                                </div>
+                                ${sync && sync.lastError ? `<div style="margin-top: 0.35rem; color: #b91c1c; font-size: 0.75rem;">Último aviso: ${sync.lastError}</div>` : ''}
+                                ${canManualSync ? `
+                                    <button type="button"
+                                            class="cnes-btn-outline"
+                                            ${state.syncCheckInProgress ? 'disabled' : ''}
+                                            onclick="window.CnesModule.verificarAtualizacaoCnesAgora()"
+                                            style="margin-top: 0.55rem; font-size: 0.78rem;">
+                                        <i class="fas ${state.syncCheckInProgress ? 'fa-spinner fa-spin' : 'fa-sync-alt'}"></i>
+                                        ${state.syncCheckInProgress ? 'Verificando DATASUS...' : 'Verificar Atualização Agora'}
+                                    </button>
+                                ` : ''}
+                            </div>
+                        ` : ''}
 
                         <div style="max-height: 320px; overflow-y: auto;">
                             ${state.competencias.length > 0 ? state.competencias.map(c => `
@@ -3392,11 +3568,6 @@ window.CnesModule = (function () {
         let dadosAnteriores;
         let competenciaAnterior;
         if (state.ibge === '210120') {
-            const index = (state.competencias || []).findIndex(item => item.codigo === state.competenciaAtiva);
-            const previous = index >= 0 && state.competencias[index + 1] ? state.competencias[index + 1] : { codigo: '202607', label: '07/2026' };
-            const prevComp = previous.codigo || '202607';
-            competenciaAnterior = formatarCompetencia(prevComp);
-
             // Se for explicitamente snapshot publicado com apenas 1 competência, respeita ausência de comparação
             if (state.sourceType === 'published_snapshot' && (state.competencias || []).length <= 1) {
                 state.movimentacoes = null;
@@ -3404,21 +3575,23 @@ window.CnesModule = (function () {
                 return;
             }
 
-            // Tentativa 1: Endpoint de API oficial se estiver em modo snapshot publicado
-            if (state.sourceType === 'published_snapshot') {
+            const index = (state.competencias || []).findIndex(item => item.codigo === state.competenciaAtiva);
+            const previous = index >= 0 && state.competencias[index + 1] ? state.competencias[index + 1] : null;
+            const prevComp = (previous && previous.codigo) || calcularMesAnterior(state.competenciaAtiva);
+            competenciaAnterior = prevComp ? formatarCompetencia(prevComp) : 'Competência anterior';
+
+            // Tentativa 1: Endpoint de API oficial autenticado se estiver em modo snapshot publicado
+            if (state.sourceType === 'published_snapshot' && prevComp) {
                 try {
-                    const response = await fetch(`/api/cnes/estabelecimentos?ibge=${state.ibge}&competencia=${prevComp}&t=${Date.now()}`);
-                    if (response.ok) {
-                        const payload = await response.json();
-                        if (payload && Array.isArray(payload.estabelecimentos)) {
-                            dadosAnteriores = payload.estabelecimentos.map(item => normalizarEstabelecimento(item, state.municipio, state.uf, { allowSynthetic: false, competencia: prevComp }));
-                        }
+                    const payload = await fetchCnesPublicado(`/api/cnes/estabelecimentos?ibge=${state.ibge}&competencia=${prevComp}&t=${Date.now()}`);
+                    if (payload && Array.isArray(payload.estabelecimentos)) {
+                        dadosAnteriores = payload.estabelecimentos.map(item => normalizarEstabelecimento(item, state.municipio, state.uf, { allowSynthetic: false, competencia: prevComp }));
                     }
                 } catch (e) {}
             }
 
             // Tentativa 2: Base estática oficial auditada da competência anterior
-            if (!dadosAnteriores) {
+            if (!dadosAnteriores && prevComp) {
                 try {
                     const resp = await fetch(`/cnes_data/cnes_${state.ibge}_${prevComp}.json`);
                     if (resp.ok) {
@@ -3494,7 +3667,7 @@ window.CnesModule = (function () {
                 return;
             }
             dadosAnteriores = window.CnesDiffEngine.simularCompetenciaAnterior(dadosAtuais);
-            competenciaAnterior = '07/2026';
+            competenciaAnterior = competenciaAnterior || formatarCompetencia(calcularMesAnterior(state.competenciaAtiva)) || 'Mês anterior';
         }
 
         state.movimentacoes = window.CnesDiffEngine.compararCompetencias(dadosAnteriores, dadosAtuais, {
@@ -4111,7 +4284,7 @@ window.CnesModule = (function () {
                 }
 
                 // Salvar arquivo PDF
-                const filename = `CNES_Auditoria_Movimentacoes_${state.municipio || 'BACABAL'}_${state.uf || 'MA'}_${state.competenciaAtiva || '202608'}.pdf`;
+                const filename = `CNES_Auditoria_Movimentacoes_${state.municipio || 'BACABAL'}_${state.uf || 'MA'}_${resolverCompetenciaAtivaFallback()}.pdf`;
                 doc.save(filename);
 
                 if (typeof showToast === 'function') {
@@ -4430,6 +4603,7 @@ window.CnesModule = (function () {
         abrirModalCompetencia: abrirModalCompetencia,
         fecharModalCompetencia: fecharModalCompetencia,
         selecionarCompetencia: selecionarCompetencia,
+        verificarAtualizacaoCnesAgora: verificarAtualizacaoCnesAgora,
         toggleDesligados: toggleDesligados,
         toggleEfetivos: toggleEfetivos,
         toggleAlerta134: toggleAlerta134,
