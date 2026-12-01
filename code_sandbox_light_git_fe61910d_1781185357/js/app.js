@@ -894,7 +894,7 @@ function aggregateLinhas(linhas, cmpFallback, anoFallback, municipioFallback, uf
     unidades.sort((a,b) => b.valAprovado - a.valAprovado);
     unidades.forEach((u,i) => { u.rank = i+1; u.pctDoTotal = totalValAprovado > 0 ? (u.valAprovado/totalValAprovado*100) : 0; });
 
-    let faturamentoMensal = Object.values(mesMap).sort((a,b) => a.competencia.localeCompare(b.competencia));
+    let faturamentoMensal = Object.values(mesMap).sort((a,b) => getCompetenciaSortValue(a.competencia) - getCompetenciaSortValue(b.competencia));
     faturamentoMensal.forEach(m => {
         m.valApresentado = Math.round((m.valApresentado + Number.EPSILON) * 100) / 100;
         m.valAprovado = Math.round((m.valAprovado + Number.EPSILON) * 100) / 100;
@@ -2923,6 +2923,7 @@ function processContent(content, fileName = 'arquivo') {
         try {
             const parsed = Parser.parseTXT(content);
             if (parsed && parsed.unidades && parsed.unidades.length > 0) {
+                parsed.conteudoOriginal = content;
                 if (!window.datasets) window.datasets = [];
 
                 // v4.0: VERIFICAÇÃO MULTI-MUNICÍPIO
@@ -3097,14 +3098,16 @@ window.showCloudOrLocalModal = function(municipioNome, onSalvarNuvem, onApenasLo
 function buildAggregatedData(datasets) {
     if (!datasets || datasets.length === 0) return null;
     
-    // Sort datasets by date if possible
+    const sortedDatasets = [...datasets].sort(
+        (a, b) => getCompetenciaSortValue(a.competencia) - getCompetenciaSortValue(b.competencia)
+    );
     
     const agg = {
-        municipio: datasets[0].municipio,
-        uf: datasets[0].uf,
-        sistema: datasets[0].sistema,
-        competencia: datasets.map(d => d.competencia).join(', '),
-        ano: datasets[0].ano,
+        municipio: sortedDatasets[0].municipio,
+        uf: sortedDatasets[0].uf,
+        sistema: sortedDatasets[0].sistema,
+        competencia: sortedDatasets.map(d => d.competencia).join(', '),
+        ano: sortedDatasets[0].ano,
         resumo: { qtdApresentada: 0, qtdAprovada: 0, qtdGlosada: 0, valApresentado: 0, valAprovado: 0, valGlosado: 0, pctAprovacaoQtd: 0, pctGlosaQtd: 0, totalUnidades: 0 },
         faturamentoMensal: [],
         unidades: [],
@@ -3117,7 +3120,7 @@ function buildAggregatedData(datasets) {
     let mMap = {};
     let cboMap = {};
     
-    datasets.forEach(d => {
+    sortedDatasets.forEach(d => {
         d.faturamentoMensal.forEach(m => {
             if (!mMap[m.nomeMes]) {
                 mMap[m.nomeMes] = { ...m, valoresPorUnidade: {} };
@@ -3284,13 +3287,9 @@ function buildAggregatedData(datasets) {
     agg.resumo.pctGlosaQtd = agg.resumo.qtdApresentada > 0 ? (agg.resumo.qtdGlosada / agg.resumo.qtdApresentada * 100) : 0;
 
     // Ordenar e recalcular faturamento mensal
-    agg.faturamentoMensal = Object.values(mMap).sort((a,b) => {
-        const partsA = a.nomeMes.split('/');
-        const partsB = b.nomeMes.split('/');
-        const valA = partsA.length === 2 ? partsA[1] + partsA[0] : a.nomeMes;
-        const valB = partsB.length === 2 ? partsB[1] + partsB[0] : b.nomeMes;
-        return valA.localeCompare(valB);
-    });
+    agg.faturamentoMensal = Object.values(mMap).sort((a, b) =>
+        getCompetenciaSortValue(a.competencia || a.nomeMes) - getCompetenciaSortValue(b.competencia || b.nomeMes)
+    );
     
     agg.faturamentoMensal.forEach(m => {
         m.valApresentado = Math.round((m.valApresentado + Number.EPSILON) * 100) / 100;
@@ -3658,8 +3657,11 @@ function getReportFilteredData() {
             };
         }
 
-        const cmpString = activeDatasets.length > 0 ? activeDatasets.map(d => d.competencia).join(', ') : window.datasets[0].competencia;
-        const anoString = activeDatasets.length > 0 ? activeDatasets[0].ano : window.datasets[0].ano;
+        const sortedActive = [...activeDatasets].sort(
+            (a, b) => getCompetenciaSortValue(a.competencia) - getCompetenciaSortValue(b.competencia)
+        );
+        const cmpString = sortedActive.length > 0 ? sortedActive.map(d => d.competencia).join(', ') : window.datasets[0].competencia;
+        const anoString = sortedActive.length > 0 ? sortedActive[0].ano : window.datasets[0].ano;
 
         const agg = aggregateLinhas(linhas, cmpString, anoString);
         return agg;
@@ -3837,11 +3839,13 @@ async function renderArquivosManager() {
     if (tbody) {
         const imports = await AppDB.getItem('imported_files') || [];
         // Filtrar apenas arquivos SIA/SUS e que correspondam a alguma competência carregada localmente (window.datasets)
-        const faturamentos = imports.filter(i => {
-            if (i.type !== 'SIA/SUS') return false;
-            if (!window.datasets || window.datasets.length === 0) return false;
-            return window.datasets.some(d => d.competencia === i.competencia);
-        });
+        const faturamentos = imports
+            .filter(i => {
+                if (i.type !== 'SIA/SUS') return false;
+                if (!window.datasets || window.datasets.length === 0) return false;
+                return window.datasets.some(d => d.competencia === i.competencia);
+            })
+            .sort((a, b) => getCompetenciaSortValue(a.competencia) - getCompetenciaSortValue(b.competencia));
         
         if (faturamentos.length === 0) {
             tbody.innerHTML = `<tr><td colspan="6" class="text-center text-muted" style="padding: 15px;">Nenhum arquivo local correspondente a este município</td></tr>`;
@@ -3861,8 +3865,15 @@ async function renderArquivosManager() {
                 // Ocultar botão de exclusão para Visitante ou Gerente
                 const userSession = JSON.parse(sessionStorage.getItem('argos_user') || localStorage.getItem('argos_user') || 'null');
                 const hideDelete = userSession && (userSession.role === 'VISITANTE' || userSession.role === 'GERENTE');
+                const safeCompetencia = escapeInlineArg(item.competencia || '');
+                const safeFileName = escapeInlineArg(item.fileName || 'arquivo.txt');
+                const downloadBtnHtml = `
+                    <button class="btn-download-file" onclick="downloadImportedFile('${safeCompetencia}', '${safeFileName}')" title="Baixar arquivo">
+                        <i class="fas fa-download"></i>
+                    </button>
+                `;
                 const deleteBtnHtml = hideDelete ? '' : `
-                    <button class="btn-delete-file" onclick="confirmDeleteImport('${item.id}', '${item.fileName.replace(/'/g, "\\'")}', '${item.importDate}', '${item.competencia}')" title="Excluir arquivo">
+                    <button class="btn-delete-file" onclick="confirmDeleteImport('${escapeInlineArg(item.id)}', '${safeFileName}', '${escapeInlineArg(item.importDate)}', '${safeCompetencia}')" title="Excluir arquivo">
                         <i class="fas fa-trash-alt"></i>
                     </button>
                 `;
@@ -3875,7 +3886,10 @@ async function renderArquivosManager() {
                         <td class="text-right mono">${totalQtd}</td>
                         <td class="text-right mono fw-bold text-green">${totalVal}</td>
                         <td class="text-center">
-                            ${deleteBtnHtml}
+                            <div class="file-actions-group">
+                                ${downloadBtnHtml}
+                                ${deleteBtnHtml}
+                            </div>
                         </td>
                     </tr>
                 `;
@@ -4078,6 +4092,193 @@ window.confirmarExclusaoCompetenciaNuvem = async function(municipioId, nome, com
         hideLoading();
     }
 }
+
+function getCompetenciaSortValue(competencia) {
+    const mesesMap = {
+        JAN: 1, FEV: 2, MAR: 3, ABR: 4, MAI: 5, JUN: 6,
+        JUL: 7, AGO: 8, SET: 9, OUT: 10, NOV: 11, DEZ: 12
+    };
+    const parts = String(competencia || '').trim().split('/');
+    if (parts.length !== 2) return Number.MAX_SAFE_INTEGER;
+    const mesToken = parts[0].trim().toUpperCase();
+    const ano = parseInt(parts[1].trim(), 10);
+    const mes = mesesMap[mesToken] || parseInt(mesToken, 10);
+    if (!Number.isFinite(ano) || !Number.isFinite(mes) || mes < 1 || mes > 12) {
+        return Number.MAX_SAFE_INTEGER;
+    }
+    return (ano * 100) + mes;
+}
+
+function escapeInlineArg(val) {
+    return String(val ?? '')
+        .replace(/\\/g, '\\\\')
+        .replace(/'/g, "\\'")
+        .replace(/&/g, '&amp;')
+        .replace(/"/g, '&quot;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+}
+
+/**
+ * Monta o conteúdo de um dataset SIA/SUS para download:
+ * prioriza o conteúdo bruto original quando disponível e reconstrói para importações antigas.
+ */
+function buildSiaFileContentForDownload(dataset) {
+    if (!dataset) return null;
+
+    if (typeof dataset.conteudoOriginal === 'string' && dataset.conteudoOriginal.length > 0) {
+        return {
+            content: dataset.conteudoOriginal,
+            isReconstructed: false,
+            mimeType: 'text/plain;charset=utf-8'
+        };
+    }
+
+    const formatIntPt = (n) => Math.round(Number(n || 0)).toLocaleString('pt-BR');
+    const formatMoneyPt = (n) => Number(n || 0).toLocaleString('pt-BR', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+    });
+    const mesesNum = {
+        JAN: '01', FEV: '02', MAR: '03', ABR: '04', MAI: '05', JUN: '06',
+        JUL: '07', AGO: '08', SET: '09', OUT: '10', NOV: '11', DEZ: '12'
+    };
+    const resolveNumericCmp = (cmp, competencia) => {
+        if (cmp && /^\d{2}\/\d{4}$/.test(String(cmp).trim())) return String(cmp).trim();
+        const parts = String(competencia || '').toUpperCase().split('/');
+        const mes = mesesNum[parts[0]] || '01';
+        const ano = parts[1] || dataset.ano || '2026';
+        return `${mes}/${ano}`;
+    };
+
+    if (Array.isArray(dataset.linhas) && dataset.linhas.length > 0) {
+        const municipio = dataset.municipio || 'MUNICIPIO';
+        const uf = dataset.uf || 'MA';
+        const competencia = dataset.competencia || 'JAN/2026';
+        const ano = dataset.ano || competencia.split('/')[1] || '2026';
+
+        const outLines = [
+            `${municipio} ${uf}                    SISTEMA DE INFORMACOES AMBULATORIAIS`,
+            `01/01/${ano}             SINTESE DA PRODUCAO - ${competencia}`
+        ];
+
+        const unitGroups = new Map();
+        dataset.linhas.forEach(l => {
+            const cnes = l.uCnes || '0000000';
+            const nome = l.uNome || 'UNIDADE';
+            const key = `${cnes}::${nome}`;
+            if (!unitGroups.has(key)) {
+                unitGroups.set(key, { cnes, nome, linhas: [] });
+            }
+            unitGroups.get(key).linhas.push(l);
+        });
+
+        unitGroups.forEach(group => {
+            outLines.push(`UNIDADE  : ${group.cnes} - ${group.nome}`);
+            group.linhas.forEach(l => {
+                const cmpNum = resolveNumericCmp(l.cmp, competencia);
+                const cboPart = l.cbo ? ` ${l.cbo}` : '';
+                const hasGlosa = Number(l.qtdGlosada || 0) > 0 || Number(l.valGlosado || 0) > 0;
+                const statusTxt = hasGlosa ? 'GLOSA PARCIAL' : 'APROVADO TOTALMENTE';
+                outLines.push(
+                    `${cmpNum} 001 01 ${l.proc || '0000000000'}${cboPart} ` +
+                    `${formatIntPt(l.qtdApresentada)} ${formatMoneyPt(l.valApresentado)} ` +
+                    `${formatIntPt(l.qtdAprovada)} ${formatMoneyPt(l.valAprovado)} ${statusTxt}`
+                );
+            });
+        });
+
+        return {
+            content: outLines.join('\n'),
+            isReconstructed: true,
+            mimeType: 'text/plain;charset=utf-8'
+        };
+    }
+
+    if (Array.isArray(dataset.unidades) && dataset.unidades.length > 0) {
+        const csvLines = [
+            'CNES;Unidade;Qtd. Apresentada;Qtd. Aprovada;Qtd. Glosada;Valor Apresentado;Valor Aprovado;Valor Glosado;% Aprovação'
+        ];
+        dataset.unidades.forEach(u => {
+            csvLines.push([
+                u.cnes || '',
+                u.nome || '',
+                formatIntPt(u.qtdApresentada),
+                formatIntPt(u.qtdAprovada),
+                formatIntPt(u.qtdGlosada),
+                formatMoneyPt(u.valApresentado),
+                formatMoneyPt(u.valAprovado),
+                formatMoneyPt(u.valGlosado),
+                formatMoneyPt(u.pctAprovacaoVal)
+            ].join(';'));
+        });
+
+        return {
+            content: csvLines.join('\n'),
+            isReconstructed: true,
+            mimeType: 'text/csv;charset=utf-8'
+        };
+    }
+
+    return null;
+}
+
+window.buildSiaFileContentForDownload = buildSiaFileContentForDownload;
+
+window.downloadImportedFile = async function(competencia, fileName) {
+    try {
+        let datasets = window.datasets;
+        if (!datasets || datasets.length === 0) {
+            datasets = (await AppDB.getItem('datasets')) || [];
+        }
+
+        const dataset = datasets.find(d => d.competencia === competencia);
+        const built = buildSiaFileContentForDownload(dataset);
+
+        if (!built) {
+            showToast('❌ Não foi possível localizar os dados deste arquivo para download.', 'error');
+            return false;
+        }
+
+        const targetName = fileName || `SIA_${String(competencia || 'arquivo').replace('/', '_')}.txt`;
+        const blob = new Blob([built.content], { type: built.mimeType });
+        const url = URL.createObjectURL(blob);
+
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = targetName;
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+        if (SupabaseConfig.isConnected()) {
+            try {
+                const user = JSON.parse(sessionStorage.getItem('argos_user') || localStorage.getItem('argos_user') || '{}');
+                if (user.username) {
+                    SupabaseService.logAction(
+                        user.username,
+                        'ARQUIVOS',
+                        'DOWNLOAD_SIA',
+                        `Download do arquivo ${targetName} (${competencia}).`
+                    ).catch(() => {});
+                }
+            } catch (e) {}
+        }
+
+        if (built.isReconstructed) {
+            showToast(`✅ Download iniciado (reconstruído a partir dos dados salvos): ${targetName}`, 'info');
+        } else {
+            showToast(`✅ Download iniciado: ${targetName}`, 'success');
+        }
+        return true;
+    } catch (err) {
+        console.error('Erro ao baixar arquivo:', err);
+        showToast('❌ Erro ao gerar download do arquivo.', 'error');
+        return false;
+    }
+};
 
 window.confirmDeleteImport = function(id, fileName, importDate, competencia) {
     window.pendingDelete = { id, fileName, importDate, competencia };

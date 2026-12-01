@@ -2971,19 +2971,39 @@ body {
     }
 }
 
-/* Botão de exclusão na tabela de arquivos */
+/* Botões de ação na tabela de arquivos */
+.file-actions-group {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3571rem;
+}
+
+.btn-download-file,
 .btn-delete-file {
     background: none;
     border: none;
     cursor: pointer;
     padding: 0.4286rem;
     border-radius: 0.2857rem;
-    color: var(--sus-red);
     font-size: 0.95rem;
     transition: var(--transition);
     display: inline-flex;
     align-items: center;
     justify-content: center;
+}
+
+.btn-download-file {
+    color: var(--sus-blue-light, #0284c7);
+}
+
+.btn-download-file:hover {
+    background: rgba(2, 132, 199, 0.12);
+    transform: scale(1.08);
+}
+
+.btn-delete-file {
+    color: var(--sus-red);
 }
 
 .btn-delete-file:hover {
