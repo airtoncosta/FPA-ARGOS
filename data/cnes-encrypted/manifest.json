@@ -4,7 +4,7 @@
     "municipality_ibge": "210120",
     "uf": "MA"
   },
-  "active_competence": "202608",
+  "active_competence": "202610",
   "competencies": {
     "202606": {
       "status": "published",
@@ -12,8 +12,8 @@
       "published_at": "2026-09-18T13:28:21Z",
       "source": "DATASUS_FTP",
       "blob": {
-        "path": "snapshots/202606/rev-1-4802f2be764181230fdab4660e36f743e3b4cc23b4f22575d44c380c2a9c683d.json.enc",
-        "sha256": "4802f2be764181230fdab4660e36f743e3b4cc23b4f22575d44c380c2a9c683d",
+        "path": "snapshots/202606/rev-1-111f79c3d5d0835ed4b0d41f032958758f438ec83d70651aa88a34e16ca63b6d.json.enc",
+        "sha256": "111f79c3d5d0835ed4b0d41f032958758f438ec83d70651aa88a34e16ca63b6d",
         "source_sha256": "e84c6199e17415d19f8476813afd06e16420abc9f01b153d12718971b3d0ec1f"
       },
       "counts": {
@@ -37,8 +37,8 @@
       "published_at": "2026-09-16T18:40:04Z",
       "source": "DATASUS_FTP",
       "blob": {
-        "path": "snapshots/202607/rev-2-8cfc0ea2bdd8ccddd0033b1a6a228467021cb04f3be9a9ebc3cdb293c4675153.json.enc",
-        "sha256": "8cfc0ea2bdd8ccddd0033b1a6a228467021cb04f3be9a9ebc3cdb293c4675153",
+        "path": "snapshots/202607/rev-2-5caf79cfe805fbd40950d509d1a695785eba1a88ca48ac6d9182db92cbfefe32.json.enc",
+        "sha256": "5caf79cfe805fbd40950d509d1a695785eba1a88ca48ac6d9182db92cbfefe32",
         "source_sha256": "e7d5810a198af668a6c02ef91b6c2c0b1af6c6fb95a71b7a8449433ec2ea9e57"
       },
       "counts": {
@@ -62,14 +62,64 @@
       "published_at": "2026-09-16T18:36:03Z",
       "source": "DATASUS_FTP",
       "blob": {
-        "path": "snapshots/202608/rev-2-dc9d7e6096c6efcedebcafc3b864435f14661db1f7021e9ce1b5496570b39a42.json.enc",
-        "sha256": "dc9d7e6096c6efcedebcafc3b864435f14661db1f7021e9ce1b5496570b39a42",
-        "source_sha256": "91c4e69f2bf741fc88d8c4a695c1314c2b57573996b0a0302205d3ae8d6def6f"
+        "path": "snapshots/202608/rev-2-833c2ab08c1ef3a24880dd9dd5f6004c8e830c4fdb5edaabe12d06a095e2960f.json.enc",
+        "sha256": "833c2ab08c1ef3a24880dd9dd5f6004c8e830c4fdb5edaabe12d06a095e2960f",
+        "source_sha256": "17a6eb38515038da95b02ef2cf72c9eaafeaee2991b12958bb097c0379a6cacc"
       },
       "counts": {
         "establishments": 117,
         "professional_links": 3091,
         "professionals": 2735,
+        "quarantined": 0
+      },
+      "coverage": {
+        "beds": false,
+        "equipment": false,
+        "habilitations": false,
+        "pf": true,
+        "services": false,
+        "st": true
+      }
+    },
+    "202609": {
+      "status": "published",
+      "revision": 1,
+      "published_at": "2026-11-10T14:53:11Z",
+      "source": "DATASUS_FTP",
+      "blob": {
+        "path": "snapshots/202609/rev-1-4cd4ce57578a2d38e05e5dc6e20f985f9bcfd1a5caec462255e98d2b990fb7ed.json.enc",
+        "sha256": "4cd4ce57578a2d38e05e5dc6e20f985f9bcfd1a5caec462255e98d2b990fb7ed",
+        "source_sha256": "f3089723173018e952a18bcfd61686c7c827547c67f396f37d3484b26e5e6d22"
+      },
+      "counts": {
+        "establishments": 118,
+        "professional_links": 3141,
+        "professionals": 2766,
+        "quarantined": 0
+      },
+      "coverage": {
+        "beds": false,
+        "equipment": false,
+        "habilitations": false,
+        "pf": true,
+        "services": false,
+        "st": true
+      }
+    },
+    "202610": {
+      "status": "published",
+      "revision": 1,
+      "published_at": "2026-12-01T11:53:45Z",
+      "source": "DATASUS_S3_MIRROR",
+      "blob": {
+        "path": "snapshots/202610/rev-1-e814539937410dea25e1b833e618c49d70166ad275786a53f30fbc02951bd641.json.enc",
+        "sha256": "e814539937410dea25e1b833e618c49d70166ad275786a53f30fbc02951bd641",
+        "source_sha256": "499814b71a82835f074df04f83d97e9f1ddef4830c1f2373cfb3af4b026ae0f9"
+      },
+      "counts": {
+        "establishments": 118,
+        "professional_links": 3152,
+        "professionals": 2770,
         "quarantined": 0
       },
       "coverage": {

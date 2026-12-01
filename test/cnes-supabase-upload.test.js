@@ -23,9 +23,12 @@ test('upload somente de envelopes cifrados e verificacao dos hashes no Supabase'
         const posted = JSON.parse(calls.at(-2).body);
         return { ok: true, json: async () => [{ blob_sha256: posted.blob_sha256, source_sha256: posted.source_sha256 }] };
     };
+    const catalog = JSON.parse(fs.readFileSync(path.join(root, 'data', 'cnes-encrypted', 'manifest.json'), 'utf8'));
+    const expectedCompetencies = Object.keys(catalog.competencies || {}).sort();
     const result = await uploadSnapshots({ root, url: 'https://example.supabase.co', serviceKey: 'test', key, fetchImpl });
-    assert.deepEqual(result.map(row => row.competencia), ['202606', '202607', '202608']);
-    assert.equal(calls.length, 6);
+    assert.deepEqual(result.map(row => row.competencia), expectedCompetencies);
+    assert.ok(expectedCompetencies.includes(catalog.active_competence));
+    assert.equal(calls.length, expectedCompetencies.length * 2);
 });
 
 test('upload nao prossegue sem acesso de servico', async () => {
