@@ -16,6 +16,22 @@
       "destination": "/api/sigtap/proxy?__sigtapPath=:path*"
     },
     {
+      "source": "/cnes_data/datasus_portaria134.json",
+      "destination": "/code_sandbox_light_git_fe61910d_1781185357/cnes_data/datasus_portaria134.json"
+    },
+    {
+      "source": "/cnes_data/datasus_vinculos.json",
+      "destination": "/code_sandbox_light_git_fe61910d_1781185357/cnes_data/datasus_vinculos.json"
+    },
+    {
+      "source": "/cnes_data/datasus_dt_atribuicao.json",
+      "destination": "/code_sandbox_light_git_fe61910d_1781185357/cnes_data/datasus_dt_atribuicao.json"
+    },
+    {
+      "source": "/cnes_data/sigtap_compatibilidades.json",
+      "destination": "/code_sandbox_light_git_fe61910d_1781185357/cnes_data/sigtap_compatibilidades.json"
+    },
+    {
       "source": "/cnes_data/:path*",
       "destination": "/api/cnes/municipio"
     },
@@ -28,6 +44,18 @@
       "destination": "/code_sandbox_light_git_fe61910d_1781185357/index.html"
     },
     {
+      "source": "/index.html",
+      "destination": "/code_sandbox_light_git_fe61910d_1781185357/index.html"
+    },
+    {
+      "source": "/login-opcoes.html",
+      "destination": "/code_sandbox_light_git_fe61910d_1781185357/login-opcoes.html"
+    },
+    {
+      "source": "/vendor/:path*",
+      "destination": "/code_sandbox_light_git_fe61910d_1781185357/vendor/:path*"
+    },
+    {
       "source": "/js/:path*",
       "destination": "/code_sandbox_light_git_fe61910d_1781185357/js/:path*"
     },
@@ -38,6 +66,10 @@
     {
       "source": "/img/:path*",
       "destination": "/code_sandbox_light_git_fe61910d_1781185357/img/:path*"
+    },
+    {
+      "source": "/sigtap/",
+      "destination": "/code_sandbox_light_git_fe61910d_1781185357/sigtap/index.html"
     },
     {
       "source": "/sigtap/:path*",

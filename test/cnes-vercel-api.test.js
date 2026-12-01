@@ -142,3 +142,27 @@ test('sync-status Vercel exige token e retorna competência vigente do manifesto
     assert.equal(okRes.json.competencias[1].codigo, '202609');
     assert.equal(okRes.json.competencias[1].vigente, false);
 });
+
+test('vercel.json configura includeFiles cifrados e rewrites de assets e tabelas publicas DATASUS', () => {
+    const vercelConfig = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'vercel.json'), 'utf8'));
+    for (const fn of [
+        'api/cnes/municipio.js',
+        'api/cnes/bacabal.js',
+        'api/cnes/estabelecimentos.js',
+        'api/cnes/sync-status.js'
+    ]) {
+        assert.equal(vercelConfig.functions?.[fn]?.includeFiles, 'data/cnes-encrypted/**');
+    }
+
+    const rewrites = vercelConfig.rewrites || [];
+    const idxVendor = rewrites.findIndex(r => r.source === '/vendor/:path*');
+    const idxDatasusP134 = rewrites.findIndex(r => r.source === '/cnes_data/datasus_portaria134.json');
+    const idxDatasusVinculos = rewrites.findIndex(r => r.source === '/cnes_data/datasus_vinculos.json');
+    const idxDatasusDt = rewrites.findIndex(r => r.source === '/cnes_data/datasus_dt_atribuicao.json');
+    const idxCnesCatchAll = rewrites.findIndex(r => r.source === '/cnes_data/:path*');
+
+    assert.ok(idxVendor >= 0, 'Deve reescrever /vendor/:path*');
+    assert.ok(idxDatasusP134 >= 0 && idxDatasusP134 < idxCnesCatchAll);
+    assert.ok(idxDatasusVinculos >= 0 && idxDatasusVinculos < idxCnesCatchAll);
+    assert.ok(idxDatasusDt >= 0 && idxDatasusDt < idxCnesCatchAll);
+});
