@@ -49,3 +49,13 @@ test('bloqueia API de aliases sem sessão autenticada', async () => {
     assert.equal(response.status, 401);
     assert.equal((await response.json()).code, 'CNES_AUTH_REQUIRED');
 });
+
+test('bloqueia sync-status e sincronizar sem sessão autenticada', async () => {
+    const statusRes = await fetch(`http://localhost:${TEST_PORT}/api/cnes/sync-status`);
+    assert.equal(statusRes.status, 401);
+    assert.equal((await statusRes.json()).code, 'CNES_AUTH_REQUIRED');
+
+    const triggerRes = await fetch(`http://localhost:${TEST_PORT}/api/cnes/sincronizar`, { method: 'POST' });
+    assert.equal(triggerRes.status, 401);
+    assert.equal((await triggerRes.json()).code, 'CNES_AUTH_REQUIRED');
+});

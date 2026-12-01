@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const { createMunicipioHandler } = require('../api/cnes/municipio');
+const { createSyncStatusHandler } = require('../api/cnes/sync-status');
 
 function createStoreRoot() {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'argos-cnes-vercel-'));
@@ -87,4 +88,57 @@ test('municipio Vercel informa indisponibilidade do armazenamento sem confundir 
 
     assert.equal(response.status, 503);
     assert.equal(response.json.code, 'CNES_SNAPSHOT_STORE_UNAVAILABLE');
+});
+
+test('sync-status Vercel exige token e retorna competência vigente do manifesto cifrado', async () => {
+    const root = createStoreRoot();
+    const encryptedDir = path.join(root, 'data', 'cnes-encrypted');
+    fs.mkdirSync(encryptedDir, { recursive: true });
+    fs.writeFileSync(path.join(encryptedDir, 'manifest.json'), JSON.stringify({
+        schema_version: 1,
+        scope: { municipality_ibge: '210120', uf: 'MA' },
+        active_competence: '202610',
+        competencies: {
+            '202610': {
+                status: 'published',
+                revision: 1,
+                published_at: '2026-11-30T10:00:00Z',
+                source: 'DATASUS_S3_MIRROR',
+                counts: { establishments: 118 },
+                coverage: { st: true, pf: true }
+            },
+            '202609': {
+                status: 'published',
+                revision: 1,
+                published_at: '2026-10-30T10:00:00Z',
+                source: 'DATASUS_FTP',
+                counts: { establishments: 118 },
+                coverage: { st: true, pf: true }
+            }
+        }
+    }));
+
+    const unauthorized = createSyncStatusHandler({
+        rootDir: root,
+        authorizeRequest: async () => ({ authorized: false, code: 'CNES_AUTH_REQUIRED' })
+    });
+    const unauthRes = await request(unauthorized, { url: '/api/cnes/sync-status' });
+    assert.equal(unauthRes.status, 401);
+    assert.equal(unauthRes.json.code, 'CNES_AUTH_REQUIRED');
+
+    const authorized = createSyncStatusHandler({
+        rootDir: root,
+        authorizeRequest: async () => ({ authorized: true })
+    });
+    const okRes = await request(authorized, { url: '/api/cnes/sync-status', authorization: 'Bearer user-session' });
+    assert.equal(okRes.status, 200);
+    assert.equal(okRes.json.activeCompetence, '202610');
+    assert.equal(okRes.json.mode, 'ci_scheduled');
+    assert.equal(okRes.json.schedulerEnabled, true);
+    assert.equal(okRes.json.lastPublishedAt, '2026-11-30T10:00:00Z');
+    assert.equal(okRes.json.sourceOrigin, 'DATASUS_S3_MIRROR');
+    assert.equal(okRes.json.competencias[0].codigo, '202610');
+    assert.equal(okRes.json.competencias[0].vigente, true);
+    assert.equal(okRes.json.competencias[1].codigo, '202609');
+    assert.equal(okRes.json.competencias[1].vigente, false);
 });
