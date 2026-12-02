@@ -154,6 +154,12 @@ document.addEventListener('DOMContentLoaded', async () => {
             const savedDatasets = await AppDB.getItem('datasets');
             if (savedDatasets && savedDatasets.length > 0) {
                 window.datasets = savedDatasets;
+                if (typeof Parser !== 'undefined' && typeof Parser.repairDatasets === 'function') {
+                    const repaired = Parser.repairDatasets(window.datasets);
+                    if (repaired) {
+                        await AppDB.setItem('datasets', window.datasets);
+                    }
+                }
                 window.datasets.forEach(ds => {
                     if (ds && ds.procedimentos) enrichProcedimentosWithSigtap(ds.procedimentos);
                 });
@@ -879,13 +885,78 @@ function loadData(data) {
 function setFilterStatus(status) {
     const el = document.getElementById('filterStatus');
     if (el) {
-        el.value = status;
+        setSelectSelectedValues('filterStatus', [status]);
         document.getElementById('btnAplicarFiltros')?.click();
         
         // Se estiver na tela Executivo e clicar no filtro, pode ser útil pular para a tela de unidades, ou apenas avisar
         showToast(`Filtro aplicado: Status ${status}`, 'info');
         // Rolar suavemente até o topo para ver que a tabela mudou ou apenas manter onde está.
     }
+}
+
+function normalizeFilterList(val) {
+    if (Array.isArray(val)) {
+        const seen = new Set();
+        const out = [];
+        val.forEach(item => {
+            const s = String(item || '').trim();
+            if (s && s !== 'all' && !seen.has(s)) {
+                seen.add(s);
+                out.push(s);
+            }
+        });
+        return out;
+    }
+    const s = String(val || '').trim();
+    if (!s || s === 'all') return [];
+    return [s];
+}
+
+function getSelectedFilterValues(selectId) {
+    const el = document.getElementById(selectId);
+    if (!el || !el.options) return [];
+    const selectedOpts = Array.from(el.options).filter(o => o.selected && o.value && o.value !== 'all');
+    if (selectedOpts.length > 0) {
+        return selectedOpts.map(o => o.value);
+    }
+    return normalizeFilterList(el.value);
+}
+
+function getSelectedFilterLabels(selectId) {
+    const el = document.getElementById(selectId);
+    if (!el || !el.options) return [];
+    const selectedOpts = Array.from(el.options).filter(o => o.selected && o.value && o.value !== 'all');
+    if (selectedOpts.length > 0) {
+        return selectedOpts.map(o => String(o.text || o.value).trim());
+    }
+    const val = String(el.value || '').trim();
+    if (val && val !== 'all') {
+        const opt = Array.from(el.options).find(o => o.value === val) || el.options[el.selectedIndex];
+        return [String((opt && opt.text) || val).trim()];
+    }
+    return [];
+}
+
+function setSelectSelectedValues(selectId, values) {
+    const el = document.getElementById(selectId);
+    if (!el || !el.options) return;
+    const set = new Set(normalizeFilterList(values));
+    Array.from(el.options).forEach(opt => {
+        if (opt.value === 'all') {
+            opt.selected = set.size === 0;
+        } else {
+            opt.selected = set.has(opt.value);
+        }
+    });
+    if (typeof syncMultiSelectUI === 'function') {
+        syncMultiSelectUI(selectId);
+    }
+}
+
+if (typeof window !== 'undefined') {
+    window.normalizeFilterList = normalizeFilterList;
+    window.getSelectedFilterValues = getSelectedFilterValues;
+    window.getSelectedFilterLabels = getSelectedFilterLabels;
 }
 
 function aggregateLinhas(linhas, cmpFallback, anoFallback, municipioFallback, ufFallback) {
@@ -915,35 +986,44 @@ function aggregateLinhas(linhas, cmpFallback, anoFallback, municipioFallback, uf
         mesMap[l.cmp].qtdGlosada += l.qtdGlosada;
         mesMap[l.cmp].valGlosado += l.valGlosado;
         
-        if (!pMap[l.proc]) {
-            const cleanCode = l.proc.replace(/\D/g, '');
-            const sigtapInfo = (typeof window.getSigtapProcedimento === 'function') ? window.getSigtapProcedimento(cleanCode) : null;
-            const vlSa = (sigtapInfo && sigtapInfo.vl_sa !== undefined) ? Number(sigtapInfo.vl_sa) : 0;
-            pMap[l.proc] = { 
-                codigo: l.proc, 
-                descricao: sigtapInfo?.nome || window.SIGTAP?.[cleanCode] || 'Proc '+l.proc, 
-                qtdAprovada: 0, 
-                valAprovado: 0, 
-                valUnitario: vlSa,
-                valTabela: vlSa,
-                financiamento: sigtapInfo?.financiamento || '',
-                complexidade: sigtapInfo?.complexidade || '',
-                subgrupo: sigtapInfo?.subgrupo || '',
-                valEsperadoTabela: 0,
-                cbos: {} 
-            };
-        }
-        pMap[l.proc].qtdAprovada += l.qtdAprovada;
-        pMap[l.proc].valAprovado = Math.round((pMap[l.proc].valAprovado + l.valAprovado + Number.EPSILON) * 100) / 100;
-
-        if (l.cbo && l.cbo.match(/^[a-zA-Z0-9]{6}$/)) {
-            const cboCode = l.cbo;
-            if (!pMap[l.proc].cbos[cboCode]) {
-                const descCbo = window.CBO_DICTIONARY?.[cboCode] || 'CBO ' + cboCode;
-                pMap[l.proc].cbos[cboCode] = { codigo: cboCode, descricao: descCbo, qtdAprovada: 0, valAprovado: 0 };
+        const procValid = l.proc && String(l.proc).replace(/\D/g, '').length === 10;
+        if (procValid) {
+            if (!pMap[l.proc]) {
+                const cleanCode = l.proc.replace(/\D/g, '');
+                const sigtapInfo = (typeof window.getSigtapProcedimento === 'function') ? window.getSigtapProcedimento(cleanCode) : null;
+                const vlSa = (sigtapInfo && sigtapInfo.vl_sa !== undefined) ? Number(sigtapInfo.vl_sa) : 0;
+                pMap[l.proc] = { 
+                    codigo: l.proc, 
+                    descricao: sigtapInfo?.nome || window.SIGTAP?.[cleanCode] || 'Proc '+l.proc, 
+                    qtdAprovada: 0, 
+                    valAprovado: 0, 
+                    valUnitario: vlSa,
+                    valTabela: vlSa,
+                    financiamento: sigtapInfo?.financiamento || '',
+                    complexidade: sigtapInfo?.complexidade || '',
+                    subgrupo: sigtapInfo?.subgrupo || '',
+                    valEsperadoTabela: 0,
+                    cbos: {} 
+                };
             }
-            pMap[l.proc].cbos[cboCode].qtdAprovada += l.qtdAprovada;
-            pMap[l.proc].cbos[cboCode].valAprovado = Math.round((pMap[l.proc].cbos[cboCode].valAprovado + l.valAprovado + Number.EPSILON) * 100) / 100;
+            pMap[l.proc].qtdAprovada += l.qtdAprovada;
+            pMap[l.proc].valAprovado = Math.round((pMap[l.proc].valAprovado + l.valAprovado + Number.EPSILON) * 100) / 100;
+        }
+
+        const cboCandidate = (!procValid && l.proc && String(l.proc).trim().match(/^[a-zA-Z0-9]{6}$/) && !l.cbo)
+            ? String(l.proc).trim()
+            : l.cbo;
+
+        if (cboCandidate && cboCandidate.match(/^[a-zA-Z0-9]{6}$/)) {
+            const cboCode = cboCandidate;
+            if (procValid) {
+                if (!pMap[l.proc].cbos[cboCode]) {
+                    const descCbo = window.CBO_DICTIONARY?.[cboCode] || 'CBO ' + cboCode;
+                    pMap[l.proc].cbos[cboCode] = { codigo: cboCode, descricao: descCbo, qtdAprovada: 0, valAprovado: 0 };
+                }
+                pMap[l.proc].cbos[cboCode].qtdAprovada += l.qtdAprovada;
+                pMap[l.proc].cbos[cboCode].valAprovado = Math.round((pMap[l.proc].cbos[cboCode].valAprovado + l.valAprovado + Number.EPSILON) * 100) / 100;
+            }
 
             if (!cboMap[cboCode]) {
                 cboMap[cboCode] = { 
@@ -957,22 +1037,24 @@ function aggregateLinhas(linhas, cmpFallback, anoFallback, municipioFallback, uf
             cboMap[cboCode].qtdAprovada += l.qtdAprovada;
             cboMap[cboCode].valAprovado = Math.round((cboMap[cboCode].valAprovado + l.valAprovado + Number.EPSILON) * 100) / 100;
             
-            if (!cboMap[cboCode].procedimentos[l.proc]) {
-                const cleanCode = l.proc.replace(/\D/g, '');
-                const sigtapInfo = (typeof window.getSigtapProcedimento === 'function') ? window.getSigtapProcedimento(cleanCode) : null;
-                const descProc = sigtapInfo?.nome || window.SIGTAP?.[cleanCode] || 'Proc ' + l.proc;
-                cboMap[cboCode].procedimentos[l.proc] = { 
-                    codigo: l.proc, 
-                    descricao: descProc, 
-                    qtdAprovada: 0, 
-                    valAprovado: 0,
-                    valTabela: (sigtapInfo && sigtapInfo.vl_sa !== undefined) ? sigtapInfo.vl_sa : 0,
-                    financiamento: sigtapInfo?.financiamento || '',
-                    complexidade: sigtapInfo?.complexidade || ''
-                };
+            if (procValid) {
+                if (!cboMap[cboCode].procedimentos[l.proc]) {
+                    const cleanCode = l.proc.replace(/\D/g, '');
+                    const sigtapInfo = (typeof window.getSigtapProcedimento === 'function') ? window.getSigtapProcedimento(cleanCode) : null;
+                    const descProc = sigtapInfo?.nome || window.SIGTAP?.[cleanCode] || 'Proc ' + l.proc;
+                    cboMap[cboCode].procedimentos[l.proc] = { 
+                        codigo: l.proc, 
+                        descricao: descProc, 
+                        qtdAprovada: 0, 
+                        valAprovado: 0,
+                        valTabela: (sigtapInfo && sigtapInfo.vl_sa !== undefined) ? sigtapInfo.vl_sa : 0,
+                        financiamento: sigtapInfo?.financiamento || '',
+                        complexidade: sigtapInfo?.complexidade || ''
+                    };
+                }
+                cboMap[cboCode].procedimentos[l.proc].qtdAprovada += l.qtdAprovada;
+                cboMap[cboCode].procedimentos[l.proc].valAprovado = Math.round((cboMap[cboCode].procedimentos[l.proc].valAprovado + l.valAprovado + Number.EPSILON) * 100) / 100;
             }
-            cboMap[cboCode].procedimentos[l.proc].qtdAprovada += l.qtdAprovada;
-            cboMap[cboCode].procedimentos[l.proc].valAprovado = Math.round((cboMap[cboCode].procedimentos[l.proc].valAprovado + l.valAprovado + Number.EPSILON) * 100) / 100;
         }
 
         totalQtdApresentada += l.qtdApresentada;
@@ -1043,30 +1125,52 @@ function getFilteredData() {
     if (!APP_STATE.data) return null;
     if (!window.datasets || window.datasets.length === 0) return APP_STATE.data;
     
-    const f = APP_STATE.filters;
+    const f = APP_STATE.filters || {};
+    const anosSel = normalizeFilterList(f.ano);
+    const mesesSel = normalizeFilterList(f.mes);
+    const unidadesSel = normalizeFilterList(f.unidade);
+    const procedimentosSel = normalizeFilterList(f.procedimento);
+    const cbosSel = normalizeFilterList(f.cbo);
+    const statusesSel = normalizeFilterList(f.status).map(s => s.toUpperCase());
+
     const hasLinhas = window.datasets.some(d => d.linhas && d.linhas.length > 0);
-    const needsLinhas = (f.procedimento !== 'all' || f.cbo !== 'all');
+    const needsLinhas = (procedimentosSel.length > 0 || cbosSel.length > 0);
 
     if (needsLinhas && !hasLinhas) {
         showToast('Para usar filtros de Procedimento ou CBO, limpe a base de dados e reimporte o arquivo TXT.', 'warning');
     }
 
+    const emptyFilterResult = () => ({
+        competencia: mesesSel.length > 0 ? `${mesesSel.join(',')}/${anosSel.length > 0 ? anosSel.join(',') : (window.datasets[0] ? window.datasets[0].ano : '')}` : '',
+        ano: anosSel.length > 0 ? anosSel.join(', ') : 'all',
+        municipio: window.datasets[0] ? window.datasets[0].municipio : '',
+        uf: window.datasets[0] ? window.datasets[0].uf : '',
+        unidades: [], faturamentoMensal: [], procedimentos: [], cbos: [],
+        resumo: { qtdApresentada: 0, qtdAprovada: 0, qtdGlosada: 0, valApresentado: 0, valAprovado: 0, valGlosado: 0, pctAprovacaoQtd: 0, pctGlosaQtd: 0, totalUnidades: 0 }
+    });
+
     if (hasLinhas) {
+        const anosSet = new Set(anosSel);
+        const mesesSet = new Set(mesesSel);
+        const unidadesSet = new Set(unidadesSel);
+        const procedimentosSet = new Set(procedimentosSel);
+        const cbosSet = new Set(cbosSel);
+
         let linhas = [];
         window.datasets.forEach(d => {
             let dtLinhas = d.linhas || [];
             
-            if (f.ano !== 'all') {
+            if (anosSet.size > 0) {
                 dtLinhas = dtLinhas.filter(l => {
                     const lAno = l.cmp ? l.cmp.split('/')[1] : String(d.ano);
-                    return lAno === String(f.ano);
+                    return anosSet.has(String(lAno));
                 });
             }
 
-            if (f.mes !== 'all') {
+            if (mesesSet.size > 0) {
                 dtLinhas = dtLinhas.filter(l => {
                     const lMes = l.mes || (l.cmp ? l.cmp.split('/')[0] : '');
-                    return lMes === f.mes;
+                    return mesesSet.has(String(lMes));
                 });
             }
             if (dtLinhas.length > 0) {
@@ -1075,38 +1179,29 @@ function getFilteredData() {
         });
 
         if (linhas.length === 0) {
-            return {
-                competencia: f.mes !== 'all' ? `${f.mes}/${f.ano !== 'all' ? f.ano : (window.datasets[0] ? window.datasets[0].ano : '')}` : '',
-                ano: f.ano,
-                municipio: window.datasets[0] ? window.datasets[0].municipio : '',
-                uf: window.datasets[0] ? window.datasets[0].uf : '',
-                unidades: [], faturamentoMensal: [], procedimentos: [], cbos: [],
-                resumo: { qtdApresentada: 0, qtdAprovada: 0, qtdGlosada: 0, valApresentado: 0, valAprovado: 0, valGlosado: 0, pctAprovacaoQtd: 0, pctGlosaQtd: 0, totalUnidades: 0 }
-            };
+            return emptyFilterResult();
         }
 
-        if (f.unidade !== 'all') linhas = linhas.filter(l => l.uId === f.unidade);
-        if (f.procedimento !== 'all') linhas = linhas.filter(l => l.proc === f.procedimento);
-        if (f.cbo !== 'all') linhas = linhas.filter(l => l.cbo === f.cbo);
+        if (unidadesSet.size > 0) linhas = linhas.filter(l => unidadesSet.has(String(l.uId)));
+        if (procedimentosSet.size > 0) linhas = linhas.filter(l => procedimentosSet.has(String(l.proc)));
+        if (cbosSet.size > 0) linhas = linhas.filter(l => cbosSet.has(String(l.cbo)));
 
         if (linhas.length === 0) {
-            return {
-                competencia: f.mes !== 'all' ? `${f.mes}/${f.ano !== 'all' ? f.ano : (window.datasets[0] ? window.datasets[0].ano : '')}` : '',
-                ano: f.ano,
-                municipio: window.datasets[0] ? window.datasets[0].municipio : '',
-                uf: window.datasets[0] ? window.datasets[0].uf : '',
-                unidades: [], faturamentoMensal: [], procedimentos: [], cbos: [],
-                resumo: { qtdApresentada: 0, qtdAprovada: 0, qtdGlosada: 0, valApresentado: 0, valAprovado: 0, valGlosado: 0, pctAprovacaoQtd: 0, pctGlosaQtd: 0, totalUnidades: 0 }
-            };
+            return emptyFilterResult();
         }
 
-        const cmpRef = linhas[0].cmp || (window.datasets[0] ? window.datasets[0].competencia : '');
+        const uniqueCmps = Array.from(new Set(linhas.map(l => l.cmp).filter(Boolean))).sort(
+            (a, b) => getCompetenciaSortValue(a) - getCompetenciaSortValue(b)
+        );
+        const cmpRef = uniqueCmps.length > 0 ? uniqueCmps.join(', ') : (window.datasets[0] ? window.datasets[0].competencia : '');
         const anoRef = linhas[0].cmp ? linhas[0].cmp.split('/')[1] : (window.datasets[0] ? window.datasets[0].ano : '');
         let agg = aggregateLinhas(linhas, cmpRef, anoRef, window.datasets[0] ? window.datasets[0].municipio : '', window.datasets[0] ? window.datasets[0].uf : '');
         
-        if (f.status !== 'all') {
-            const statusMatchUnits = agg.unidades.filter(u => classificarStatus(u.pctAprovacaoVal).status === f.status.toUpperCase()).map(u => u.id);
-            const newLinhas = linhas.filter(l => statusMatchUnits.includes(l.uId));
+        if (statusesSel.length > 0) {
+            const statusSet = new Set(statusesSel);
+            const statusMatchUnits = agg.unidades.filter(u => statusSet.has(classificarStatus(u.pctAprovacaoVal).status)).map(u => u.id);
+            const statusMatchSet = new Set(statusMatchUnits);
+            const newLinhas = linhas.filter(l => statusMatchSet.has(l.uId));
             
             if (newLinhas.length !== linhas.length) {
                 if (newLinhas.length === 0) {
@@ -1116,30 +1211,37 @@ function getFilteredData() {
                     agg.cbos = [];
                     agg.resumo = { qtdApresentada: 0, qtdAprovada: 0, qtdGlosada: 0, valApresentado: 0, valAprovado: 0, valGlosado: 0, pctAprovacaoQtd: 0, pctGlosaQtd: 0, totalUnidades: 0 };
                 } else {
-                    agg = aggregateLinhas(newLinhas, cmpRef, anoRef, window.datasets[0] ? window.datasets[0].municipio : '', window.datasets[0] ? window.datasets[0].uf : '');
+                    const filteredCmps = Array.from(new Set(newLinhas.map(l => l.cmp).filter(Boolean))).sort(
+                        (a, b) => getCompetenciaSortValue(a) - getCompetenciaSortValue(b)
+                    );
+                    const filteredCmpRef = filteredCmps.length > 0 ? filteredCmps.join(', ') : cmpRef;
+                    agg = aggregateLinhas(newLinhas, filteredCmpRef, anoRef, window.datasets[0] ? window.datasets[0].municipio : '', window.datasets[0] ? window.datasets[0].uf : '');
                 }
             }
         }
         return agg;
     }
 
-    // Fallback original
+    // Fallback original (sem linhas detalhadas)
     let dts = window.datasets;
-    if (f.mes !== 'all') {
+    if (mesesSel.length > 0) {
+        const mesesSet = new Set(mesesSel);
         dts = dts.filter(d => {
             return d.faturamentoMensal && d.faturamentoMensal.some(m => {
                 const mesVal = m.mes || (m.nomeMes ? m.nomeMes.split('/')[0] : '');
-                return mesVal === f.mes;
+                return mesesSet.has(String(mesVal));
             });
         });
     }
-    if (f.ano !== 'all') {
+    if (anosSel.length > 0) {
+        const anosSet = new Set(anosSel);
         dts = dts.filter(d => {
-            if (String(d.ano) === String(f.ano) || (d.competencia && d.competencia.endsWith('/' + f.ano))) return true;
+            const dAnoMatch = anosSet.has(String(d.ano)) || (d.competencia && anosSel.some(a => d.competencia.endsWith('/' + a)));
+            if (dAnoMatch) return true;
             if (d.faturamentoMensal && d.faturamentoMensal.length > 0) {
                 return d.faturamentoMensal.some(m => {
                     const mAno = m.competencia ? m.competencia.split('/')[1] : (m.nomeMes && m.nomeMes.includes('/') ? m.nomeMes.split('/')[1] : '');
-                    return mAno === String(f.ano);
+                    return anosSet.has(String(mAno));
                 });
             }
             return false;
@@ -1156,15 +1258,18 @@ function getFilteredData() {
 
     let validUnitIds = null;
     
-    if (f.status !== 'all') {
-        validUnitIds = unidades.filter(u => classificarStatus(u.pctAprovacaoVal).status === f.status.toUpperCase()).map(u => u.id);
+    if (statusesSel.length > 0) {
+        const statusSet = new Set(statusesSel);
+        validUnitIds = unidades.filter(u => statusSet.has(classificarStatus(u.pctAprovacaoVal).status)).map(u => u.id);
     }
     
-    if (f.unidade !== 'all') {
+    if (unidadesSel.length > 0) {
+        const unitSet = new Set(unidadesSel);
         if (validUnitIds === null) {
-            validUnitIds = [f.unidade];
+            validUnitIds = unidades.filter(u => unitSet.has(u.id)).map(u => u.id);
+            if (validUnitIds.length === 0) validUnitIds = [...unidadesSel];
         } else {
-            validUnitIds = validUnitIds.includes(f.unidade) ? [f.unidade] : [];
+            validUnitIds = validUnitIds.filter(id => unitSet.has(id));
         }
     }
 
@@ -2531,8 +2636,10 @@ window.exportDivergenciasPDF = function() {
             const filterMinVar = document.getElementById('filterDivergenciaMinVar').value;
             
             // Re-use the existing header logic if possible
+            let divergenciasStartY = 38;
             if (window.PDFExport && window.PDFExport.drawUnifiedHeader) {
-                await window.PDFExport.drawUnifiedHeader(doc, d, 'RELATÓRIO DE PROCEDIMENTOS COM DIVERGÊNCIA DE QUANTITATIVOS', pageW, margin);
+                const headerInfo = await window.PDFExport.drawUnifiedHeader(doc, d, 'RELATÓRIO DE PROCEDIMENTOS COM DIVERGÊNCIA DE QUANTITATIVOS', pageW, margin);
+                divergenciasStartY = Math.max(38, Math.ceil((headerInfo ? headerInfo.headerBottomY : 30) + 8));
             }
 
             const data = window.divergenciasExportData;
@@ -2560,7 +2667,7 @@ window.exportDivergenciasPDF = function() {
             });
 
             doc.autoTable({
-                startY: 38,
+                startY: divergenciasStartY,
                 margin: { left: margin, right: margin },
                 head: [thead],
                 body: rows,
@@ -2665,25 +2772,242 @@ function renderDashboardRegulacao(d) {
 /* =========================================================
    FILTROS
    ========================================================= */
+const MULTI_FILTER_IDS = ['filterAno', 'filterMes', 'filterUnidade', 'filterProcedimento', 'filterCbo', 'filterStatus'];
+const MULTI_FILTER_REGISTRY = new Map();
+
+function normalizeSearchStr(str) {
+    return String(str || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+}
+
+function closeAllMultiSelects(exceptId = null) {
+    MULTI_FILTER_REGISTRY.forEach((entry, id) => {
+        if (id !== exceptId) {
+            entry.root.classList.remove('open');
+            entry.dropdown.classList.add('hidden');
+            entry.trigger.setAttribute('aria-expanded', 'false');
+        }
+    });
+}
+
+function updateMultiSelectTrigger(selectId) {
+    const entry = MULTI_FILTER_REGISTRY.get(selectId);
+    const el = document.getElementById(selectId);
+    if (!entry || !el) return;
+
+    const allOpt = Array.from(el.options).find(o => o.value === 'all');
+    const defaultLabel = allOpt ? allOpt.text : 'Todos';
+    const labels = getSelectedFilterLabels(selectId);
+
+    if (labels.length === 0) {
+        entry.triggerText.textContent = defaultLabel;
+        entry.trigger.title = defaultLabel;
+    } else if (labels.length === 1) {
+        entry.triggerText.textContent = labels[0];
+        entry.trigger.title = labels[0];
+    } else {
+        entry.triggerText.textContent = `${labels.length} selecionados`;
+        entry.trigger.title = labels.join(', ');
+    }
+}
+
+function syncMultiSelectUI(selectId) {
+    const entry = MULTI_FILTER_REGISTRY.get(selectId);
+    const el = document.getElementById(selectId);
+    if (!entry || !el) return;
+
+    const selectedSet = new Set(getSelectedFilterValues(selectId));
+    const searchTerm = normalizeSearchStr(entry.searchInput ? entry.searchInput.value : '');
+    const listEl = entry.optionsList;
+    listEl.innerHTML = '';
+
+    const items = Array.from(el.options).filter(o => o.value && o.value !== 'all');
+    let visibleCount = 0;
+
+    items.forEach(opt => {
+        const labelTxt = String(opt.text || opt.value).trim();
+        const matches = !searchTerm || normalizeSearchStr(labelTxt).includes(searchTerm);
+        const itemLabel = document.createElement('label');
+        itemLabel.className = 'ms-option-item' + (selectedSet.has(opt.value) ? ' is-selected' : '');
+        if (!matches) {
+            itemLabel.style.display = 'none';
+        } else {
+            visibleCount++;
+        }
+
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.value = opt.value;
+        cb.checked = selectedSet.has(opt.value);
+
+        cb.addEventListener('change', () => {
+            opt.selected = cb.checked;
+            const currentSelected = getSelectedFilterValues(selectId);
+            const allOpt = Array.from(el.options).find(o => o.value === 'all');
+            if (allOpt) allOpt.selected = currentSelected.length === 0;
+            itemLabel.classList.toggle('is-selected', cb.checked);
+            updateMultiSelectTrigger(selectId);
+            updateFilterSummary();
+        });
+
+        const span = document.createElement('span');
+        span.className = 'ms-option-label';
+        span.textContent = labelTxt;
+
+        itemLabel.appendChild(cb);
+        itemLabel.appendChild(span);
+        listEl.appendChild(itemLabel);
+    });
+
+    if (visibleCount === 0) {
+        const emptyDiv = document.createElement('div');
+        emptyDiv.className = 'ms-empty-msg';
+        emptyDiv.textContent = 'Nenhuma opção encontrada';
+        listEl.appendChild(emptyDiv);
+    }
+
+    updateMultiSelectTrigger(selectId);
+}
+
+function initMultiSelectFilters() {
+    if (typeof document === 'undefined' || !document.createElement) return;
+
+    MULTI_FILTER_IDS.forEach(id => {
+        const el = document.getElementById(id);
+        if (!el || !el.parentElement || MULTI_FILTER_REGISTRY.has(id)) return;
+
+        el.multiple = true;
+        el.classList.add('ms-native-select');
+        const arrow = el.parentElement.querySelector ? el.parentElement.querySelector('.select-arrow') : null;
+        if (arrow) arrow.classList.add('ms-hidden-arrow');
+
+        const root = document.createElement('div');
+        root.className = 'ms-filter';
+        root.setAttribute('data-filter-id', id);
+
+        const trigger = document.createElement('button');
+        trigger.type = 'button';
+        trigger.className = 'ms-trigger';
+        trigger.setAttribute('aria-expanded', 'false');
+
+        const triggerText = document.createElement('span');
+        triggerText.className = 'ms-trigger-text';
+        const chevron = document.createElement('i');
+        chevron.className = 'fas fa-chevron-down ms-chevron';
+        trigger.appendChild(triggerText);
+        trigger.appendChild(chevron);
+
+        const dropdown = document.createElement('div');
+        dropdown.className = 'ms-dropdown hidden';
+
+        const searchBox = document.createElement('div');
+        searchBox.className = 'ms-search-box';
+        const searchIcon = document.createElement('i');
+        searchIcon.className = 'fas fa-search';
+        const searchInput = document.createElement('input');
+        searchInput.type = 'text';
+        searchInput.className = 'ms-search-input';
+        searchInput.placeholder = 'Buscar...';
+        searchBox.appendChild(searchIcon);
+        searchBox.appendChild(searchInput);
+
+        const actionsBar = document.createElement('div');
+        actionsBar.className = 'ms-actions';
+        const btnAll = document.createElement('button');
+        btnAll.type = 'button';
+        btnAll.className = 'ms-action-btn';
+        btnAll.textContent = 'Marcar todos';
+        const btnClear = document.createElement('button');
+        btnClear.type = 'button';
+        btnClear.className = 'ms-action-btn';
+        btnClear.textContent = 'Limpar';
+        actionsBar.appendChild(btnAll);
+        actionsBar.appendChild(btnClear);
+
+        const optionsList = document.createElement('div');
+        optionsList.className = 'ms-options-list';
+
+        dropdown.appendChild(searchBox);
+        dropdown.appendChild(actionsBar);
+        dropdown.appendChild(optionsList);
+        root.appendChild(trigger);
+        root.appendChild(dropdown);
+        el.parentElement.appendChild(root);
+
+        MULTI_FILTER_REGISTRY.set(id, { root, trigger, triggerText, dropdown, searchInput, optionsList });
+
+        trigger.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const willOpen = dropdown.classList.contains('hidden');
+            closeAllMultiSelects(willOpen ? id : null);
+            dropdown.classList.toggle('hidden', !willOpen);
+            root.classList.toggle('open', willOpen);
+            trigger.setAttribute('aria-expanded', String(willOpen));
+            if (willOpen && searchInput) {
+                setTimeout(() => searchInput.focus(), 10);
+            }
+        });
+
+        dropdown.addEventListener('click', (e) => e.stopPropagation());
+        searchInput.addEventListener('input', () => syncMultiSelectUI(id));
+
+        btnAll.addEventListener('click', () => {
+            const term = normalizeSearchStr(searchInput.value);
+            const vals = Array.from(el.options)
+                .filter(o => o.value && o.value !== 'all' && (!term || normalizeSearchStr(o.text || o.value).includes(term)))
+                .map(o => o.value);
+            const existing = getSelectedFilterValues(id);
+            setSelectSelectedValues(id, [...existing, ...vals]);
+            updateFilterSummary();
+        });
+
+        btnClear.addEventListener('click', () => {
+            if (searchInput) searchInput.value = '';
+            setSelectSelectedValues(id, []);
+            updateFilterSummary();
+        });
+
+        syncMultiSelectUI(id);
+    });
+
+    if (!initMultiSelectFilters._globalBound) {
+        initMultiSelectFilters._globalBound = true;
+        document.addEventListener('click', () => closeAllMultiSelects(null));
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closeAllMultiSelects(null);
+        });
+    }
+}
+
 function bindFilters() {
     document.getElementById('btnAplicarFiltros')?.addEventListener('click', aplicarFiltros);
     document.getElementById('btnLimparFiltros')?.addEventListener('click', limparFiltros);
     
-    const filterIds = ['filterAno', 'filterMes', 'filterUnidade', 'filterProcedimento', 'filterCbo', 'filterStatus'];
-    filterIds.forEach(id => {
-        document.getElementById(id)?.addEventListener('change', updateFilterSummary);
+    initMultiSelectFilters();
+    MULTI_FILTER_IDS.forEach(id => {
+        document.getElementById(id)?.addEventListener('change', () => {
+            syncMultiSelectUI(id);
+            updateFilterSummary();
+        });
     });
 
     updateFilterSummary();
 }
 
 function aplicarFiltros() {
-    APP_STATE.filters.ano     = document.getElementById('filterAno')?.value || 'all';
-    APP_STATE.filters.mes     = document.getElementById('filterMes')?.value || 'all';
-    APP_STATE.filters.unidade = document.getElementById('filterUnidade')?.value || 'all';
-    APP_STATE.filters.procedimento = document.getElementById('filterProcedimento')?.value || 'all';
-    APP_STATE.filters.cbo     = document.getElementById('filterCbo')?.value || 'all';
-    APP_STATE.filters.status  = document.getElementById('filterStatus')?.value || 'all';
+    const readFilterState = (id) => {
+        const vals = getSelectedFilterValues(id);
+        return vals.length > 0 ? vals : 'all';
+    };
+    APP_STATE.filters.ano          = readFilterState('filterAno');
+    APP_STATE.filters.mes          = readFilterState('filterMes');
+    APP_STATE.filters.unidade      = readFilterState('filterUnidade');
+    APP_STATE.filters.procedimento = readFilterState('filterProcedimento');
+    APP_STATE.filters.cbo          = readFilterState('filterCbo');
+    APP_STATE.filters.status       = readFilterState('filterStatus');
+    closeAllMultiSelects(null);
     const d = getFilteredData();
     renderAll(d);
     updateFilterSummary();
@@ -2692,12 +3016,12 @@ function aplicarFiltros() {
 
 function limparFiltros() {
     APP_STATE.filters = { ano: 'all', mes: 'all', unidade: 'all', procedimento: 'all', cbo: 'all', status: 'all' };
-    document.getElementById('filterAno').value     = 'all';
-    document.getElementById('filterMes').value     = 'all';
-    document.getElementById('filterUnidade').value = 'all';
-    if(document.getElementById('filterProcedimento')) document.getElementById('filterProcedimento').value = 'all';
-    if(document.getElementById('filterCbo')) document.getElementById('filterCbo').value = 'all';
-    if(document.getElementById('filterStatus')) document.getElementById('filterStatus').value  = 'all';
+    MULTI_FILTER_IDS.forEach(id => {
+        const entry = MULTI_FILTER_REGISTRY.get(id);
+        if (entry && entry.searchInput) entry.searchInput.value = '';
+        setSelectSelectedValues(id, []);
+    });
+    closeAllMultiSelects(null);
     renderAll(getFilteredData());
     updateFilterSummary();
     showToast('Filtros limpos.', 'success');
@@ -2712,34 +3036,21 @@ function updateFilterSummary() {
     let html = '<i class="fas fa-tag"></i> Selecionado: ';
     
     const filters = [
-        { id: 'filterAno', name: 'Ano', icon: 'fa-calendar-alt', isDefault: true },
-        { id: 'filterMes', name: 'Competência', icon: 'fa-calendar-check', isDefault: true },
-        { id: 'filterUnidade', name: 'Unidade', icon: 'fa-hospital', isDefault: true },
-        { id: 'filterProcedimento', name: 'Procedimento', icon: 'fa-stethoscope', isDefault: true },
-        { id: 'filterCbo', name: 'Profissional', icon: 'fa-user-circle', isDefault: true },
-        { id: 'filterStatus', name: 'Status', icon: 'fa-star', isDefault: false }
+        { id: 'filterAno', name: 'Ano', icon: 'fa-calendar-alt' },
+        { id: 'filterMes', name: 'Competência', icon: 'fa-calendar-check' },
+        { id: 'filterUnidade', name: 'Unidade', icon: 'fa-hospital' },
+        { id: 'filterProcedimento', name: 'Procedimento', icon: 'fa-stethoscope' },
+        { id: 'filterCbo', name: 'Profissional', icon: 'fa-user-circle' },
+        { id: 'filterStatus', name: 'Status', icon: 'fa-star' }
     ];
 
     let activePills = [];
 
     filters.forEach(f => {
-        const el = document.getElementById(f.id);
-        if (el) {
-            const val = el.value;
-            const text = el.options[el.selectedIndex]?.text || val;
-            
-            // Verifica se está ativo
-            let isActive = false;
-            if (f.isDefault) {
-                isActive = (val !== 'all');
-            } else {
-                isActive = (val && val !== 'all');
-            }
-
-            if (isActive) {
-                activeCount++;
-                activePills.push(`<span class="selected-pill-item"><i class="fas ${f.icon}"></i> <b>${f.name}:</b> ${text}</span>`);
-            }
+        const labels = getSelectedFilterLabels(f.id);
+        if (labels.length > 0) {
+            activeCount++;
+            activePills.push(`<span class="selected-pill-item"><i class="fas ${f.icon}"></i> <b>${f.name}:</b> ${labels.join(', ')}</span>`);
         }
     });
 
@@ -2763,8 +3074,12 @@ function updateFilterSummary() {
 function populateFilterUnidades(data) {
     const sel = document.getElementById('filterUnidade');
     if (sel) {
+        const prev = getSelectedFilterValues('filterUnidade');
         sel.innerHTML = '<option value="all">Todas</option>' +
             data.unidades.map(u => `<option value="${u.id}">${u.nome}</option>`).join('');
+        const validSet = new Set(data.unidades.map(u => String(u.id)));
+        const preserved = prev.filter(v => validSet.has(String(v)));
+        setSelectSelectedValues('filterUnidade', preserved);
     }
     
     const rSel = document.getElementById('reportUnidade');
@@ -2778,13 +3093,19 @@ function populateFilterUnidades(data) {
 function populateFilterProcedimentosCbo(data) {
     const selProc = document.getElementById('filterProcedimento');
     if (selProc && data.procedimentos) {
+        const prevProc = getSelectedFilterValues('filterProcedimento');
         selProc.innerHTML = '<option value="all">Todos</option>' +
             data.procedimentos.map(p => `<option value="${p.codigo}">${p.codigo} - ${p.descricao}</option>`).join('');
+        const validProc = new Set(data.procedimentos.map(p => String(p.codigo)));
+        setSelectSelectedValues('filterProcedimento', prevProc.filter(v => validProc.has(String(v))));
     }
     const selCbo = document.getElementById('filterCbo');
     if (selCbo && data.cbos) {
+        const prevCbo = getSelectedFilterValues('filterCbo');
         selCbo.innerHTML = '<option value="all">Todos</option>' +
             data.cbos.map(c => `<option value="${c.codigo}">${c.codigo} - ${c.descricao}</option>`).join('');
+        const validCbo = new Set(data.cbos.map(c => String(c.codigo)));
+        setSelectSelectedValues('filterCbo', prevCbo.filter(v => validCbo.has(String(v))));
     }
     updateFilterSummary();
 }
@@ -2797,6 +3118,8 @@ function populateFilterMesAno() {
     if (!window.datasets || window.datasets.length === 0) {
         selAno.innerHTML = '<option value="all">Todos</option>';
         selMes.innerHTML = '<option value="all">Todos</option>';
+        setSelectSelectedValues('filterAno', []);
+        setSelectSelectedValues('filterMes', []);
         updateFilterSummary();
         return;
     }
@@ -2844,16 +3167,14 @@ function populateFilterMesAno() {
             mesesArr.map(m => `<option value="${m[0]}">${m[1]}</option>`).join('');
     }
         
-    // Se o filtro selecionado sumir, reseta para all
-    if (!meses.has(APP_STATE.filters.mes) && APP_STATE.filters.mes !== 'all') {
-        APP_STATE.filters.mes = 'all';
-    }
-    if (anosArr.length > 0 && !anosArr.includes(APP_STATE.filters.ano) && APP_STATE.filters.ano !== 'all') {
-        APP_STATE.filters.ano = 'all';
-    }
+    // Preservar apenas valores válidos após recarregar competências
+    const prevMes = normalizeFilterList(APP_STATE.filters.mes).filter(m => meses.has(m));
+    const prevAno = normalizeFilterList(APP_STATE.filters.ano).filter(a => anosArr.includes(a));
+    APP_STATE.filters.mes = prevMes.length > 0 ? prevMes : 'all';
+    APP_STATE.filters.ano = prevAno.length > 0 ? prevAno : 'all';
     
-    selAno.value = APP_STATE.filters.ano || 'all';
-    selMes.value = APP_STATE.filters.mes || 'all';
+    setSelectSelectedValues('filterAno', prevAno);
+    setSelectSelectedValues('filterMes', prevMes);
     updateFilterSummary();
 }
 
@@ -3692,6 +4013,15 @@ function bindReports() {
             PDFExport.exportRelatorioMensalSubgrupoPDF(sel);
         } else {
             showToast('❌ Erro: Função de exportação não implementada.', 'error');
+        }
+    });
+
+    document.getElementById('btnExportSubgrupoUnidadePDF')?.addEventListener('click', () => {
+        const sel = document.getElementById('filterSubgrupoPDF')?.value || 'all';
+        if (PDFExport.exportRelatorioMensalSubgrupoUnidadePDF) {
+            PDFExport.exportRelatorioMensalSubgrupoUnidadePDF(sel);
+        } else {
+            showToast('❌ Erro: Função de exportação por unidade não implementada.', 'error');
         }
     });
 }

@@ -13,6 +13,163 @@ function roundMoeda(val) {
     return Math.round((Number(val || 0) + Number.EPSILON) * 100) / 100;
 }
 
+function isSigtapProcCode(code) {
+    const trimmed = String(code || '').trim();
+    return /^\d{9}-?\d$/.test(trimmed);
+}
+
+function isCboCode(code) {
+    const trimmed = String(code || '').trim();
+    return /^[a-zA-Z0-9]{6}$/.test(trimmed);
+}
+
+function extractProcAndCbo(tokens) {
+    const rest = tokens.slice(1);
+    const procRelIdx = rest.findIndex(t => isSigtapProcCode(t));
+    if (procRelIdx !== -1) {
+        const proc = rest[procRelIdx];
+        const afterProc = rest.slice(procRelIdx + 1);
+        const cboCode = afterProc.find(t => isCboCode(t)) || '';
+        return { proc, cboCode };
+    }
+    const cboFallback = [...rest].reverse().find(t => isCboCode(t)) || '';
+    return { proc: '', cboCode: cboFallback };
+}
+
+function lookupSigtapInfo(procCode) {
+    const cleanCode = String(procCode || '').replace(/\D/g, '');
+    if (cleanCode.length !== 10) return null;
+    return (typeof window !== 'undefined' && window.getSigtapProcedimento && window.getSigtapProcedimento(cleanCode))
+        || (typeof window !== 'undefined' && window.SIGTAP_TABELA && window.SIGTAP_TABELA[cleanCode])
+        || null;
+}
+
+function lookupSigtapDesc(procCode) {
+    const cleanCode = String(procCode || '').replace(/\D/g, '');
+    const sigtapItem = lookupSigtapInfo(procCode);
+    return (sigtapItem && sigtapItem.nome)
+        || (typeof window !== 'undefined' && window.SIGTAP && window.SIGTAP[cleanCode])
+        || ('Procedimento ' + procCode);
+}
+
+function lookupCboDesc(cboCode) {
+    return (typeof window !== 'undefined' && window.CBO_DICTIONARY && window.CBO_DICTIONARY[cboCode])
+        || ('Profissão CBO ' + cboCode);
+}
+
+function accumulateProcAndCbo(procMap, cboMap, linha) {
+    const proc = isSigtapProcCode(linha.proc) ? String(linha.proc).trim() : '';
+    const cboCode = isCboCode(linha.cbo) ? String(linha.cbo).trim() : '';
+    const qtApvd = Number(linha.qtdAprovada || 0);
+    const vlApvd = Number(linha.valAprovado || 0);
+    const unitId = linha.uId;
+
+    if (proc) {
+        if (!procMap[proc]) {
+            const sigtapItem = lookupSigtapInfo(proc);
+            const desc = lookupSigtapDesc(proc);
+            const valTabela = sigtapItem ? (sigtapItem.vl_sa || 0) : 0;
+            const financ = sigtapItem ? (sigtapItem.financiamento || '') : '';
+            const complx = sigtapItem ? (sigtapItem.complexidade || '') : '';
+
+            procMap[proc] = {
+                codigo: proc,
+                descricao: desc,
+                valTabela: valTabela,
+                financiamento: financ,
+                complexidade: complx,
+                qtdAprovada: 0,
+                valAprovado: 0,
+                valUnitario: valTabela,
+                valEsperadoTabela: 0,
+                cbos: {},
+                valoresPorUnidade: {}
+            };
+        }
+        procMap[proc].qtdAprovada += qtApvd;
+        procMap[proc].valAprovado = roundMoeda(procMap[proc].valAprovado + vlApvd);
+        if (procMap[proc].valTabela > 0) {
+            procMap[proc].valEsperadoTabela = roundMoeda(procMap[proc].qtdAprovada * procMap[proc].valTabela);
+            procMap[proc].valUnitario = procMap[proc].valTabela;
+        } else if (procMap[proc].valUnitario === undefined || procMap[proc].valUnitario === null) {
+            procMap[proc].valUnitario = (procMap[proc].valAprovado > 0 && procMap[proc].qtdAprovada > 0) ? roundMoeda(procMap[proc].valAprovado / procMap[proc].qtdAprovada) : 0;
+        }
+        if (unitId) {
+            if (!procMap[proc].valoresPorUnidade[unitId]) {
+                procMap[proc].valoresPorUnidade[unitId] = { valAprovado: 0, qtdAprovada: 0 };
+            }
+            procMap[proc].valoresPorUnidade[unitId].valAprovado = roundMoeda(procMap[proc].valoresPorUnidade[unitId].valAprovado + vlApvd);
+            procMap[proc].valoresPorUnidade[unitId].qtdAprovada += qtApvd;
+        }
+        if (cboCode) {
+            if (!procMap[proc].cbos[cboCode]) {
+                procMap[proc].cbos[cboCode] = {
+                    codigo: cboCode,
+                    descricao: lookupCboDesc(cboCode),
+                    qtdAprovada: 0,
+                    valAprovado: 0
+                };
+            }
+            procMap[proc].cbos[cboCode].qtdAprovada += qtApvd;
+            procMap[proc].cbos[cboCode].valAprovado += vlApvd;
+        }
+    }
+
+    if (cboCode) {
+        if (!cboMap[cboCode]) {
+            cboMap[cboCode] = {
+                codigo: cboCode,
+                descricao: lookupCboDesc(cboCode),
+                qtdAprovada: 0,
+                valAprovado: 0,
+                procedimentos: {},
+                valoresPorUnidade: {}
+            };
+        }
+        cboMap[cboCode].qtdAprovada += qtApvd;
+        cboMap[cboCode].valAprovado += vlApvd;
+
+        if (unitId) {
+            if (!cboMap[cboCode].valoresPorUnidade[unitId]) {
+                cboMap[cboCode].valoresPorUnidade[unitId] = { valAprovado: 0, qtdAprovada: 0 };
+            }
+            cboMap[cboCode].valoresPorUnidade[unitId].valAprovado += vlApvd;
+            cboMap[cboCode].valoresPorUnidade[unitId].qtdAprovada += qtApvd;
+        }
+
+        if (proc) {
+            if (!cboMap[cboCode].procedimentos[proc]) {
+                cboMap[cboCode].procedimentos[proc] = {
+                    codigo: proc,
+                    descricao: lookupSigtapDesc(proc),
+                    qtdAprovada: 0,
+                    valAprovado: 0
+                };
+            }
+            cboMap[cboCode].procedimentos[proc].qtdAprovada += qtApvd;
+            cboMap[cboCode].procedimentos[proc].valAprovado += vlApvd;
+        }
+    }
+}
+
+function finalizeProcAndCboMaps(procMap, cboMap) {
+    const procedimentos = Object.values(procMap).map(p => {
+        const sigtapItem = lookupSigtapInfo(p.codigo);
+        const vlSa = (sigtapItem && sigtapItem.vl_sa !== undefined) ? Number(sigtapItem.vl_sa) : (p.valTabela !== undefined ? Number(p.valTabela) : 0);
+        p.valTabela = vlSa;
+        p.valUnitario = (vlSa > 0 || sigtapItem) ? vlSa : (p.qtdAprovada > 0 ? roundMoeda(p.valAprovado / p.qtdAprovada) : 0);
+        p.cbos = Object.values(p.cbos || {}).sort((a, b) => b.valAprovado - a.valAprovado);
+        return p;
+    }).sort((a, b) => b.valAprovado - a.valAprovado);
+
+    const cbos = Object.values(cboMap).map(c => {
+        c.procedimentos = Object.values(c.procedimentos || {}).sort((a, b) => b.valAprovado - a.valAprovado);
+        return c;
+    }).sort((a, b) => b.valAprovado - a.valAprovado);
+
+    return { procedimentos, cbos };
+}
+
 const Parser = {
 
     /**
@@ -160,18 +317,7 @@ const Parser = {
                     const textBeforeNumbers = line.substring(0, numMatch.index).trim();
                     const tokens = textBeforeNumbers.split(/\s+/);
                     const cmp = tokens[0] || 'Desconhecida';
-                    let proc = '';
-                    let cboCode = '';
-                    if (tokens.length >= 5) {
-                        proc = tokens[3];
-                        cboCode = tokens[4];
-                    } else if (tokens.length === 4) {
-                        proc = tokens[3];
-                    } else if (tokens.length === 3) {
-                        proc = tokens[2];
-                    } else {
-                        proc = tokens[1] || '0000000000';
-                    }
+                    const { proc, cboCode } = extractProcAndCbo(tokens);
                     
                     const qtPrz = parseFloat(numMatch[1].replace(/\./g, '').replace(',', '.'));
                     const vlPrz = parseFloat(numMatch[2].replace(/\./g, '').replace(',', '.'));
@@ -198,7 +344,7 @@ const Parser = {
                     data.resumo.valGlosado = roundMoeda(data.resumo.valGlosado + vlGlos);
 
                     // Salvar Linha Fato
-                    data.linhas.push({
+                    const linhaFato = {
                         uId: currentUnidade.id,
                         uCnes: currentUnidade.cnes,
                         uNome: currentUnidade.nome,
@@ -212,7 +358,8 @@ const Parser = {
                         valApresentado: vlPrz,
                         valAprovado: vlApvd,
                         valGlosado: vlGlos
-                    });
+                    };
+                    data.linhas.push(linhaFato);
 
                     // Acumular no Mês
                     if (!mesMap[cmp]) {
@@ -240,91 +387,7 @@ const Parser = {
                     mesMap[cmp].valoresPorUnidade[currentUnidade.id].valAprovado = roundMoeda(mesMap[cmp].valoresPorUnidade[currentUnidade.id].valAprovado + vlApvd);
                     mesMap[cmp].valoresPorUnidade[currentUnidade.id].valGlosado = roundMoeda(mesMap[cmp].valoresPorUnidade[currentUnidade.id].valGlosado + vlGlos);
 
-                    // Acumular no Procedimento (com correlação fidedigna à Tabela Unificada SIGTAP)
-                    if (!procMap[proc]) {
-                        const cleanCode = proc.replace(/\D/g, '');
-                        const sigtapItem = (window.getSigtapProcedimento && window.getSigtapProcedimento(cleanCode)) || (window.SIGTAP_TABELA && window.SIGTAP_TABELA[cleanCode]);
-                        const desc = (sigtapItem && sigtapItem.nome) || (window.SIGTAP && window.SIGTAP[cleanCode]) || ('Procedimento ' + proc);
-                        const valTabela = sigtapItem ? (sigtapItem.vl_sa || 0) : 0;
-                        const financ = sigtapItem ? (sigtapItem.financiamento || '') : '';
-                        const complx = sigtapItem ? (sigtapItem.complexidade || '') : '';
-
-                        procMap[proc] = {
-                            codigo: proc,
-                            descricao: desc,
-                            valTabela: valTabela,
-                            financiamento: financ,
-                            complexidade: complx,
-                            qtdAprovada: 0, 
-                            valAprovado: 0, 
-                            valUnitario: valTabela,
-                            valEsperadoTabela: 0,
-                            cbos: {},
-                            valoresPorUnidade: {}
-                        };
-                    }
-                    procMap[proc].qtdAprovada += qtApvd;
-                    procMap[proc].valAprovado = roundMoeda(procMap[proc].valAprovado + vlApvd);
-                    if (procMap[proc].valTabela > 0) {
-                        procMap[proc].valEsperadoTabela = roundMoeda(procMap[proc].qtdAprovada * procMap[proc].valTabela);
-                        procMap[proc].valUnitario = procMap[proc].valTabela;
-                    } else if (procMap[proc].valUnitario === undefined || procMap[proc].valUnitario === null) {
-                        procMap[proc].valUnitario = (procMap[proc].valAprovado > 0 && procMap[proc].qtdAprovada > 0) ? roundMoeda(procMap[proc].valAprovado / procMap[proc].qtdAprovada) : 0;
-                    }
-                    if (!procMap[proc].valoresPorUnidade[currentUnidade.id]) {
-                        procMap[proc].valoresPorUnidade[currentUnidade.id] = { valAprovado: 0, qtdAprovada: 0 };
-                    }
-                    procMap[proc].valoresPorUnidade[currentUnidade.id].valAprovado = roundMoeda(procMap[proc].valoresPorUnidade[currentUnidade.id].valAprovado + vlApvd);
-                    procMap[proc].valoresPorUnidade[currentUnidade.id].qtdAprovada += qtApvd;
-
-                    if (cboCode && cboCode.match(/^[a-zA-Z0-9]{6}$/)) {
-                        if (!procMap[proc].cbos[cboCode]) {
-                            const descCbo = (window.CBO_DICTIONARY && window.CBO_DICTIONARY[cboCode]) || ('Profissão CBO ' + cboCode);
-                            procMap[proc].cbos[cboCode] = {
-                                codigo: cboCode,
-                                descricao: descCbo,
-                                qtdAprovada: 0,
-                                valAprovado: 0
-                            };
-                        }
-                        procMap[proc].cbos[cboCode].qtdAprovada += qtApvd;
-                        procMap[proc].cbos[cboCode].valAprovado += vlApvd;
-                    }
-
-                    // Acumular no CBO
-                    if (cboCode && cboCode.match(/^[a-zA-Z0-9]{6}$/)) {
-                        if (!cboMap[cboCode]) {
-                            const descCbo = (window.CBO_DICTIONARY && window.CBO_DICTIONARY[cboCode]) || ('Profissão CBO ' + cboCode);
-                            cboMap[cboCode] = {
-                                codigo: cboCode,
-                                descricao: descCbo,
-                                qtdAprovada: 0, valAprovado: 0,
-                                procedimentos: {},
-                                valoresPorUnidade: {}
-                            };
-                        }
-                        cboMap[cboCode].qtdAprovada += qtApvd;
-                        cboMap[cboCode].valAprovado += vlApvd;
-                        
-                        if (!cboMap[cboCode].valoresPorUnidade[currentUnidade.id]) {
-                            cboMap[cboCode].valoresPorUnidade[currentUnidade.id] = { valAprovado: 0, qtdAprovada: 0 };
-                        }
-                        cboMap[cboCode].valoresPorUnidade[currentUnidade.id].valAprovado += vlApvd;
-                        cboMap[cboCode].valoresPorUnidade[currentUnidade.id].qtdAprovada += qtApvd;
-
-                        if (!cboMap[cboCode].procedimentos[proc]) {
-                            const cleanCode = proc.replace(/\D/g, '');
-                            const descProc = (window.SIGTAP && window.SIGTAP[cleanCode]) || ('Procedimento ' + proc);
-                            cboMap[cboCode].procedimentos[proc] = {
-                                codigo: proc,
-                                descricao: descProc,
-                                qtdAprovada: 0,
-                                valAprovado: 0
-                            };
-                        }
-                        cboMap[cboCode].procedimentos[proc].qtdAprovada += qtApvd;
-                        cboMap[cboCode].procedimentos[proc].valAprovado += vlApvd;
-                    }
+                    accumulateProcAndCbo(procMap, cboMap, linhaFato);
                 }
             }
         }
@@ -360,21 +423,111 @@ const Parser = {
             m.pctAprovado = m.valApresentado > 0 ? roundMoeda(m.valAprovado / m.valApresentado * 100) : (m.valAprovado > 0 ? 100 : 0);
         });
 
-        data.procedimentos = Object.values(procMap).map(p => {
-            const cleanCode = p.codigo.replace(/\D/g, '');
-            const sigtapItem = (window.getSigtapProcedimento && window.getSigtapProcedimento(cleanCode)) || (window.SIGTAP_TABELA && window.SIGTAP_TABELA[cleanCode]);
-            const vlSa = (sigtapItem && sigtapItem.vl_sa !== undefined) ? Number(sigtapItem.vl_sa) : (p.valTabela !== undefined ? Number(p.valTabela) : 0);
-            p.valTabela = vlSa;
-            p.valUnitario = (vlSa > 0 || sigtapItem) ? vlSa : (p.qtdAprovada > 0 ? roundMoeda(p.valAprovado / p.qtdAprovada) : 0);
-            p.cbos = Object.values(p.cbos || {}).sort((a,b) => b.valAprovado - a.valAprovado);
-            return p;
-        }).sort((a,b) => b.valAprovado - a.valAprovado);
-        data.cbos = Object.values(cboMap).map(c => {
-            c.procedimentos = Object.values(c.procedimentos || {}).sort((a,b) => b.valAprovado - a.valAprovado);
-            return c;
-        }).sort((a,b) => b.valAprovado - a.valAprovado);
+        const { procedimentos, cbos } = finalizeProcAndCboMaps(procMap, cboMap);
+        data.procedimentos = procedimentos;
+        data.cbos = cbos;
 
         return data.unidades.length > 0 ? data : null;
+    },
+
+    isSigtapProcCode(code) {
+        return isSigtapProcCode(code);
+    },
+
+    isCboCode(code) {
+        return isCboCode(code);
+    },
+
+    /**
+     * Repara datasets já salvos onde códigos CBO de 6 dígitos foram gravados em proc.
+     * Reprocessa a partir de conteudoOriginal quando disponível ou saneia linhas/tabelas legadas.
+     */
+    repairDataset(ds) {
+        if (!ds || typeof ds !== 'object') return { repaired: false, dataset: ds };
+
+        const hasCorruptedLinhas = Array.isArray(ds.linhas) && ds.linhas.some(
+            l => l && l.proc && !isSigtapProcCode(l.proc)
+        );
+        const hasCorruptedProcs = Array.isArray(ds.procedimentos) && ds.procedimentos.some(
+            p => p && p.codigo && !isSigtapProcCode(p.codigo)
+        );
+
+        if (!hasCorruptedLinhas && !hasCorruptedProcs) {
+            return { repaired: false, dataset: ds };
+        }
+
+        if (typeof ds.conteudoOriginal === 'string' && ds.conteudoOriginal.trim().length > 0) {
+            const reparsed = this.parseTXT(ds.conteudoOriginal);
+            if (reparsed && Array.isArray(reparsed.unidades) && reparsed.unidades.length > 0) {
+                ds.municipio = reparsed.municipio || ds.municipio;
+                ds.uf = reparsed.uf || ds.uf;
+                ds.competencia = reparsed.competencia || ds.competencia;
+                ds.ano = reparsed.ano || ds.ano;
+                ds.unidades = reparsed.unidades;
+                ds.faturamentoMensal = reparsed.faturamentoMensal;
+                ds.resumo = reparsed.resumo;
+                ds.procedimentos = reparsed.procedimentos;
+                ds.cbos = reparsed.cbos;
+                ds.linhas = reparsed.linhas;
+                return { repaired: true, fromOriginal: true, dataset: ds };
+            }
+        }
+
+        if (Array.isArray(ds.linhas) && ds.linhas.length > 0) {
+            const procMap = {};
+            const cboMap = {};
+            ds.linhas.forEach(l => {
+                if (!l) return;
+                if (l.proc && !isSigtapProcCode(l.proc)) {
+                    if (isCboCode(l.proc) && !l.cbo) {
+                        l.cbo = String(l.proc).trim();
+                    }
+                    l.proc = '';
+                }
+                accumulateProcAndCbo(procMap, cboMap, l);
+            });
+            const rebuilt = finalizeProcAndCboMaps(procMap, cboMap);
+            ds.procedimentos = rebuilt.procedimentos;
+            ds.cbos = rebuilt.cbos;
+            return { repaired: true, fromOriginal: false, dataset: ds };
+        }
+
+        const cboMap = {};
+        (ds.cbos || []).forEach(c => {
+            if (c && c.codigo) cboMap[c.codigo] = { ...c };
+        });
+        const cleanProcs = [];
+        (ds.procedimentos || []).forEach(p => {
+            if (!p) return;
+            if (isSigtapProcCode(p.codigo)) {
+                cleanProcs.push(p);
+            } else if (isCboCode(p.codigo)) {
+                const cboCode = String(p.codigo).trim();
+                if (!cboMap[cboCode]) {
+                    cboMap[cboCode] = {
+                        codigo: cboCode,
+                        descricao: lookupCboDesc(cboCode),
+                        qtdAprovada: Number(p.qtdAprovada || 0),
+                        valAprovado: Number(p.valAprovado || 0),
+                        procedimentos: {},
+                        valoresPorUnidade: p.valoresPorUnidade || {}
+                    };
+                }
+            }
+        });
+        ds.procedimentos = cleanProcs;
+        ds.cbos = Object.values(cboMap).sort((a, b) => b.valAprovado - a.valAprovado);
+        return { repaired: true, fromOriginal: false, dataset: ds };
+    },
+
+    repairDatasets(datasets) {
+        if (!Array.isArray(datasets)) return false;
+        let changed = false;
+        datasets.forEach(ds => {
+            const res = this.repairDataset(ds);
+            if (res && res.repaired) changed = true;
+        });
+        return changed;
     },
 
     /**

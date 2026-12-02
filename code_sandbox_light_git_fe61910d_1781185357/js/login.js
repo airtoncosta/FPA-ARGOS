@@ -652,6 +652,12 @@ const LoginModule = {
                 const saved = (await window.AppDB.getItem('datasets_local')) || (await window.AppDB.getItem('datasets'));
                 if (saved && saved.length > 0) {
                     window.datasets = saved;
+                    if (typeof Parser !== 'undefined' && typeof Parser.repairDatasets === 'function') {
+                        const repaired = Parser.repairDatasets(window.datasets);
+                        if (repaired) {
+                            await window.AppDB.setItem('datasets', window.datasets);
+                        }
+                    }
                     if (typeof buildAggregatedData === 'function' && typeof loadData === 'function') {
                         const agg = buildAggregatedData(window.datasets);
                         if (agg && window.PortariaModule) {

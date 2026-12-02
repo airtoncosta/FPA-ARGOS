@@ -111,11 +111,14 @@ const MunicipioContext = {
                 return false;
             }
 
-            // 2. Montar window.datasets a partir dos dados_json
+            // 2. Montar window.datasets a partir dos dados_json e reparar registros legados se necessário
             window.datasets = producaoList.map(p => {
                 const parsed = typeof p.dados_json === 'string' ? JSON.parse(p.dados_json) : p.dados_json;
                 return parsed;
             });
+            if (typeof Parser !== 'undefined' && typeof Parser.repairDatasets === 'function') {
+                Parser.repairDatasets(window.datasets);
+            }
 
             // 3. Salvar cache local por município
             const cacheKey = 'datasets_' + municipioId;

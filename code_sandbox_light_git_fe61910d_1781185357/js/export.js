@@ -7,6 +7,17 @@
 /* =========================================================
    FUNÇÕES AUXILIARES DE EXPORTAÇÃO
    ========================================================= */
+function toExportFilterArray(val) {
+    if (typeof window !== 'undefined' && typeof window.normalizeFilterList === 'function') {
+        return window.normalizeFilterList(val);
+    }
+    if (Array.isArray(val)) {
+        return Array.from(new Set(val.map(v => String(v || '').trim()).filter(v => v && v !== 'all')));
+    }
+    const s = String(val || '').trim();
+    return (!s || s === 'all') ? [] : [s];
+}
+
 function getActiveExportFilters() {
     let filtersArr = [];
     let filterTextArr = [];
@@ -36,33 +47,40 @@ function getActiveExportFilters() {
         }
     } else {
         const f = APP_STATE.filters || {};
-        const getTxt = (id, val) => {
+        const resolveLabels = (id, rawVal) => {
+            const vals = toExportFilterArray(rawVal);
+            if (vals.length === 0) return [];
             const el = document.getElementById(id);
-            return el ? el.options[el.selectedIndex]?.text : val;
+            if (el && el.options) {
+                const opts = Array.from(el.options);
+                const optMap = new Map(opts.map(o => [String(o.value), String(o.text || o.value).trim()]));
+                return vals.map(v => {
+                    if (optMap.has(String(v))) return optMap.get(String(v));
+                    if (vals.length === 1 && el.selectedIndex >= 0 && opts[el.selectedIndex] && opts[el.selectedIndex].text) {
+                        return String(opts[el.selectedIndex].text).trim();
+                    }
+                    return String(v);
+                });
+            }
+            return vals;
         };
-        if (f.unidade && f.unidade !== 'all') {
-            const txt = getTxt('filterUnidade', f.unidade);
-            filtersArr.push(txt); filterTextArr.push(`Unidade: ${txt}`);
-        }
-        if (f.mes && f.mes !== 'all') {
-            const txt = getTxt('filterMes', f.mes);
-            filtersArr.push(txt); filterTextArr.push(`Mês: ${txt}`);
-        }
-        if (f.ano && f.ano !== 'all') {
-            filtersArr.push(f.ano); filterTextArr.push(`Ano: ${f.ano}`);
-        }
-        if (f.procedimento && f.procedimento !== 'all') {
-            const txt = getTxt('filterProcedimento', f.procedimento);
-            filtersArr.push(txt); filterTextArr.push(`Procedimento: ${txt}`);
-        }
-        if (f.cbo && f.cbo !== 'all') {
-            const txt = getTxt('filterCbo', f.cbo);
-            filtersArr.push(txt); filterTextArr.push(`CBO: ${txt}`);
-        }
-        if (f.status && f.status !== 'all') {
-            const txt = getTxt('filterStatus', f.status);
-            filtersArr.push(txt); filterTextArr.push(`Status: ${txt}`);
-        }
+
+        const filterDefs = [
+            { id: 'filterUnidade', key: 'unidade', label: 'Unidade' },
+            { id: 'filterMes', key: 'mes', label: 'Mês' },
+            { id: 'filterAno', key: 'ano', label: 'Ano' },
+            { id: 'filterProcedimento', key: 'procedimento', label: 'Procedimento' },
+            { id: 'filterCbo', key: 'cbo', label: 'CBO' },
+            { id: 'filterStatus', key: 'status', label: 'Status' }
+        ];
+
+        filterDefs.forEach(def => {
+            const labels = resolveLabels(def.id, f[def.key]);
+            if (labels.length > 0) {
+                filtersArr.push(...labels);
+                filterTextArr.push(`${def.label}: ${labels.join(', ')}`);
+            }
+        });
     }
     return { filtersArr, filterTextArr };
 }
@@ -126,8 +144,8 @@ const PDFExport = {
                 // ── TÍTULO E HEADER BOX (Capa / Identificação) ──
                 const chkCapa = document.getElementById('chkCapa')?.checked ?? true;
                 if (chkCapa) {
-                    await this.drawUnifiedHeader(doc, d, 'RELATÓRIO EXECUTIVO DE PRODUÇÃO E FATURAMENTO AMBULATORIAL', pageW, margin);
-                    y = 36;
+                    const headerInfo = await this.drawUnifiedHeader(doc, d, 'RELATÓRIO EXECUTIVO DE PRODUÇÃO E FATURAMENTO AMBULATORIAL', pageW, margin);
+                    y = Math.max(36, Math.ceil((headerInfo ? headerInfo.headerBottomY : 30) + 6));
                     currentPageHasContent = true;
                 } else {
                     y = 15;
@@ -528,7 +546,7 @@ const PDFExport = {
                 const pageH = doc.internal.pageSize.getHeight();
                 const margin = 14;
                 
-                await this.drawUnifiedHeader(doc, d, 'Dashboard Executivo — Monitoramento do Teto MAC', pageW, margin);
+                const headerInfoP1 = await this.drawUnifiedHeader(doc, d, 'Dashboard Executivo — Monitoramento do Teto MAC', pageW, margin);
 
                 // === CAPTURA CLONADA (100% fiel à tela, proporção ideal, sem piscar) ===
                 const element = document.getElementById('tetoMacSection');
@@ -605,7 +623,7 @@ const PDFExport = {
                 const imgData = canvas.toDataURL('image/jpeg', 0.98);
 
                 // Calcular dimensões para caber perfeitamente na página 1
-                let y = 36;
+                let y = Math.max(36, Math.ceil((headerInfoP1 ? headerInfoP1.headerBottomY : 30) + 6));
                 const maxW = pageW - margin * 2;
                 const maxH = pageH - y - 15;
 
@@ -625,7 +643,8 @@ const PDFExport = {
 
                 // ==== PÁGINA 2: Tabela Analítica ====
                 doc.addPage('a4', 'landscape');
-                await this.drawUnifiedHeader(doc, d, 'Detalhamento Mensal da Execução do Teto MAC', pageW, margin);
+                const headerInfoP2 = await this.drawUnifiedHeader(doc, d, 'Detalhamento Mensal da Execução do Teto MAC', pageW, margin);
+                const tetoMacTableStartY = Math.max(36, Math.ceil((headerInfoP2 ? headerInfoP2.headerBottomY : 30) + 6));
                 
                 const tableRows = [];
                 const tRowsDOM = document.querySelectorAll('#tbodyTetoMacMensal tr');
@@ -648,7 +667,7 @@ const PDFExport = {
                 });
 
                 doc.autoTable({
-                    startY: 36,
+                    startY: tetoMacTableStartY,
                     margin: { left: margin, right: margin },
                     head: [['Competência', 'Teto Mensal', 'Produção Aprovada', 'Situação do Mês', 'Saldo Acumulado MAC', '% Alcance', 'Prod. Acumulada', 'Status']],
                     body: tableRows,
@@ -695,37 +714,185 @@ const PDFExport = {
         }, 150); // Reduzido o delay pois não mexe no DOM mais
     },
 
+    _formatCompetenciasForHeader(rawCompetencia) {
+        const raw = String(rawCompetencia || '').trim();
+        if (!raw || raw === 'Sem dados' || raw === 'Sem competência') {
+            return raw || 'Sem competência';
+        }
+
+        const mesesNumToAbr = {
+            '01': 'JAN', '02': 'FEV', '03': 'MAR', '04': 'ABR', '05': 'MAI', '06': 'JUN',
+            '07': 'JUL', '08': 'AGO', '09': 'SET', '10': 'OUT', '11': 'NOV', '12': 'DEZ'
+        };
+        const items = raw
+            .split(/\s*,\s*|\s{2,}/)
+            .map(s => s.trim())
+            .filter(Boolean);
+
+        if (items.length <= 3) {
+            return items.join('  ');
+        }
+
+        const groupsByYear = [];
+        const yearMap = new Map();
+        items.forEach(item => {
+            const m = item.match(/^([A-Za-zÀ-ÿ0-9]+)\/(\d{4})$/);
+            if (!m) return;
+            const rawMes = m[1].toUpperCase();
+            const mes = mesesNumToAbr[rawMes] || rawMes;
+            const ano = m[2];
+            if (!yearMap.has(ano)) {
+                const entry = { ano, meses: [] };
+                yearMap.set(ano, entry);
+                groupsByYear.push(entry);
+            }
+            yearMap.get(ano).meses.push(mes);
+        });
+
+        if (groupsByYear.length === 0) {
+            return `${items[0]} – ${items[items.length - 1]} (${items.length} comp.)`;
+        }
+
+        const parts = groupsByYear.map(g => {
+            if (g.meses.length === 1) return `${g.meses[0]}/${g.ano}`;
+            if (g.meses.length === 2) return `${g.meses[0]}, ${g.meses[1]}/${g.ano}`;
+            return `${g.meses[0]}–${g.meses[g.meses.length - 1]}/${g.ano}`;
+        });
+
+        return `${parts.join(', ')} (${items.length} comp.)`;
+    },
+
+    _splitHeaderLines(doc, text, maxW) {
+        if (typeof doc.splitTextToSize === 'function') {
+            const lines = doc.splitTextToSize(String(text || ''), maxW);
+            return Array.isArray(lines) && lines.length > 0 ? lines : [String(text || '')];
+        }
+        return [String(text || '')];
+    },
+
     async drawUnifiedHeader(doc, d, title, pageW, margin) {
         // Obter Município e UF com segurança
         const mun = d.municipio || (window.datasets && window.datasets[0] && window.datasets[0].municipio) || (APP_STATE.data && APP_STATE.data.municipio) || 'Bacabal';
         const uf = d.uf || (window.datasets && window.datasets[0] && window.datasets[0].uf) || (APP_STATE.data && APP_STATE.data.uf) || 'MA';
 
-        // Obter Filtros Ativos de Forma Inteligente
+        const textX = margin + 40;
+        const textMaxW = Math.max(40, pageW - 2 * margin - 44);
+
+        // 1) Título (quebra dentro da largura útil para nunca vazar)
+        doc.setFont('helvetica', 'bold');
+        let titleFontSize = title.length > 55 ? 11 : 13;
+        doc.setFontSize(titleFontSize);
+        let titleLines = this._splitHeaderLines(doc, String(title || '').toUpperCase(), textMaxW);
+        if (titleLines.length > 2 && titleFontSize > 10) {
+            titleFontSize = 10;
+            doc.setFontSize(titleFontSize);
+            titleLines = this._splitHeaderLines(doc, String(title || '').toUpperCase(), textMaxW);
+        }
+        const titleLineH = titleFontSize >= 12 ? 5.0 : 4.5;
+
+        // 2) Sistema e Município
+        doc.setFont('helvetica', 'normal');
+        const subFontSize = 9;
+        doc.setFontSize(subFontSize);
+        const sysText = `Sistema: ARGOS via Síntese SIA/SUS | Município: ${mun} - ${uf}`;
+        const sysLines = this._splitHeaderLines(doc, sysText, textMaxW);
+        const subLineH = 4.5;
+
+        // 3) Competência (Opção 1: intervalo compacto para 4+ competências) e 4) Filtros Ativos
         const { filterTextArr } = getActiveExportFilters();
-        const filterText = filterTextArr.length > 0 ? ` | Filtro Ativo: ${filterTextArr.join(', ')}` : '';
+        const compSummary = this._formatCompetenciasForHeader(d.competencia);
+        const compPrefix = `Competência: ${compSummary}`;
+
+        let compLines = [];
+        let filterLines = [];
+        const filterFontSize = 8.5;
+
+        if (filterTextArr.length === 0) {
+            doc.setFontSize(subFontSize);
+            compLines = this._splitHeaderLines(doc, compPrefix, textMaxW);
+        } else if (filterTextArr.length <= 2) {
+            const combined = `${compPrefix} | Filtro Ativo: ${filterTextArr.join(', ')}`;
+            doc.setFontSize(subFontSize);
+            const combinedLines = this._splitHeaderLines(doc, combined, textMaxW);
+            if (combinedLines.length === 1) {
+                compLines = combinedLines;
+            } else {
+                // Se 1 ou 2 filtros forem longos e não couberem na linha 3, reposiciona para a 4ª linha
+                compLines = this._splitHeaderLines(doc, compPrefix, textMaxW);
+                doc.setFontSize(filterFontSize);
+                filterLines = this._splitHeaderLines(doc, `Filtro Ativo: ${filterTextArr.join(', ')}`, textMaxW);
+            }
+        } else {
+            // Mais de 2 filtros selecionados: sempre posiciona na 4ª linha dedicada
+            doc.setFontSize(subFontSize);
+            compLines = this._splitHeaderLines(doc, compPrefix, textMaxW);
+            doc.setFontSize(filterFontSize);
+            filterLines = this._splitHeaderLines(doc, `Filtros Ativos: ${filterTextArr.join(' · ')}`, textMaxW);
+        }
+
+        const filterLineH = 4.2;
+        const boxY = 10;
+        let curY = boxY + 6.5;
+
+        const titleY = curY;
+        let lastBaselineY = titleY + (titleLines.length - 1) * titleLineH;
+        curY += titleLines.length * titleLineH;
+
+        const sysY = curY;
+        lastBaselineY = sysY + (sysLines.length - 1) * subLineH;
+        curY += sysLines.length * subLineH;
+
+        const compY = curY;
+        lastBaselineY = compY + (compLines.length - 1) * subLineH;
+        curY += compLines.length * subLineH;
+
+        const filterY = curY;
+        if (filterLines.length > 0) {
+            lastBaselineY = filterY + (filterLines.length - 1) * filterLineH;
+        }
+
+        // Altura mínima padrão de 20mm (3 linhas); expande automaticamente com 4ª linha ou quebras
+        const boxH = Math.max(20, Math.ceil((lastBaselineY - boxY + 4.0) * 10) / 10);
 
         // Bloco principal
         doc.setFillColor(37, 99, 235); // #2563EB Modern Blue
-        doc.roundedRect(margin, 10, pageW - 2*margin, 20, 2, 2, 'F');
-        
-        // Placeholder da logo
-        doc.setFillColor(59, 130, 246); // Lighter blue to give a modern translucent feel
-        doc.roundedRect(margin + 4, 12, 30, 16, 2, 2, 'F');
-        
-        // Títulos
+        doc.roundedRect(margin, boxY, pageW - 2 * margin, boxH, 2, 2, 'F');
+
+        // Placeholder da logo centralizado verticalmente no bloco azul
+        const logoBoxH = Math.min(18, boxH - 4);
+        const logoBoxY = boxY + (boxH - logoBoxH) / 2;
+        doc.setFillColor(59, 130, 246);
+        doc.roundedRect(margin + 4, logoBoxY, 30, logoBoxH, 2, 2, 'F');
+
+        // Renderizar linhas calculadas dentro do limite do bloco azul
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(title.length > 55 ? 11 : 13);
+        doc.setFontSize(titleFontSize);
         doc.setTextColor(255, 255, 255);
-        doc.text(title.toUpperCase(), margin + 40, 16.5);
-        
+        titleLines.forEach((line, idx) => {
+            doc.text(line, textX, titleY + idx * titleLineH);
+        });
+
         doc.setFont('helvetica', 'normal');
-        doc.setFontSize(9);
+        doc.setFontSize(subFontSize);
         doc.setTextColor(219, 234, 254);
-        doc.text(`Sistema: ARGOS via Síntese SIA/SUS | Município: ${mun} - ${uf}`, margin + 40, 21.5);
-        doc.text(`Competência: ${d.competencia}${filterText}`, margin + 40, 26);
+        sysLines.forEach((line, idx) => {
+            doc.text(line, textX, sysY + idx * subLineH);
+        });
+
+        compLines.forEach((line, idx) => {
+            doc.text(line, textX, compY + idx * subLineH);
+        });
+
+        if (filterLines.length > 0) {
+            doc.setFontSize(filterFontSize);
+            doc.setTextColor(224, 242, 254);
+            filterLines.forEach((line, idx) => {
+                doc.text(line, textX, filterY + idx * filterLineH);
+            });
+        }
 
         // Adicionar logo ativa
-        const customLogo = localStorage.getItem('argos_custom_logo');
+        const customLogo = (typeof localStorage !== 'undefined') ? localStorage.getItem('argos_custom_logo') : null;
         if (customLogo) {
             await new Promise((resolve) => {
                 const img = new Image();
@@ -733,16 +900,19 @@ const PDFExport = {
                 img.onload = () => {
                     let targetW = 28;
                     let targetH = 28 * (img.height / img.width);
-                    if (targetH > 14) {
-                        targetH = 14;
-                        targetW = 14 * (img.width / img.height);
+                    const maxLogoImgH = logoBoxH - 2;
+                    if (targetH > maxLogoImgH) {
+                        targetH = maxLogoImgH;
+                        targetW = maxLogoImgH * (img.width / img.height);
                     }
-                    doc.addImage(img, 'PNG', margin + 4 + (30 - targetW)/2, 12 + (16 - targetH)/2, targetW, targetH);
+                    doc.addImage(img, 'PNG', margin + 4 + (30 - targetW) / 2, logoBoxY + (logoBoxH - targetH) / 2, targetW, targetH);
                     resolve();
                 };
                 img.onerror = () => resolve();
             });
         }
+
+        return { headerBottomY: boxY + boxH, headerHeight: boxH };
     },
 
     exportProcedimentosPDF() {
@@ -761,7 +931,8 @@ const PDFExport = {
                 const pageH = doc.internal.pageSize.getHeight();
                 const margin = 14;
 
-                await this.drawUnifiedHeader(doc, d, 'Relatório de Procedimentos Realizados', pageW, margin);
+                const headerInfo = await this.drawUnifiedHeader(doc, d, 'Relatório de Procedimentos Realizados', pageW, margin);
+                const tableStartY = Math.max(45, Math.ceil((headerInfo ? headerInfo.headerBottomY : 30) + 14));
 
                 const rows = [];
                 const rowsDOM = document.querySelectorAll('#tableProcedimentos tbody tr.proc-row');
@@ -813,7 +984,7 @@ const PDFExport = {
                 ]);
 
                 doc.autoTable({
-                    startY: 45,
+                    startY: tableStartY,
                     margin: { left: margin, right: margin },
                     head: [['#', 'Código', 'Descrição', 'Qtd. Aprovada', 'Valor Aprovado (R$)', 'Valor Unitário (R$)', '% do Total']],
                     body: rows,
@@ -853,6 +1024,195 @@ const PDFExport = {
         }, 800);
     },
 
+    _collectMensalSigtapLinhas(d) {
+        let linhas = [];
+        if (window.datasets && window.datasets.length > 0) {
+            window.datasets.forEach(ds => {
+                if (ds.linhas) linhas = linhas.concat(ds.linhas);
+            });
+        } else if (d.linhas) {
+            linhas = d.linhas;
+        }
+
+        if (!linhas || linhas.length === 0) {
+            return { emptyRaw: true, linhas: [] };
+        }
+
+        // Aplicar filtros da interface (APP_STATE.filters — suporta seleção única ou múltipla)
+        const f = APP_STATE && APP_STATE.filters ? APP_STATE.filters : null;
+        if (f) {
+            const anosSet = new Set(toExportFilterArray(f.ano));
+            const mesesSet = new Set(toExportFilterArray(f.mes));
+            const unidadesSet = new Set(toExportFilterArray(f.unidade));
+            const cbosSet = new Set(toExportFilterArray(f.cbo));
+
+            if (anosSet.size > 0) {
+                linhas = linhas.filter(l => {
+                    const lAno = l.cmp ? l.cmp.split('/')[1] : '';
+                    return anosSet.has(String(lAno));
+                });
+            }
+            if (mesesSet.size > 0) {
+                linhas = linhas.filter(l => {
+                    const lMes = l.mes || (l.cmp ? l.cmp.split('/')[0] : '');
+                    return mesesSet.has(String(lMes));
+                });
+            }
+            if (unidadesSet.size > 0) {
+                linhas = linhas.filter(l => unidadesSet.has(String(l.uId)));
+            }
+            if (cbosSet.size > 0) {
+                linhas = linhas.filter(l => cbosSet.has(String(l.cbo)));
+            }
+        }
+
+        // Filtrar apenas linhas com código de procedimento SIGTAP válido (10 dígitos)
+        // Evita gerar "SUBGRUPO 0000" caso existam registros legados com CBO (6 dígitos) no campo proc
+        linhas = linhas.filter(l => String((l && l.proc) || '').replace(/\D/g, '').length === 10);
+
+        return { emptyRaw: false, linhas };
+    },
+
+    _sortAndFormatComps(linhas) {
+        const compSet = new Set();
+        linhas.forEach(l => {
+            if (l && l.cmp) compSet.add(l.cmp);
+        });
+        const comps = Array.from(compSet).sort((a, b) => {
+            const partsA = a.split('/');
+            const partsB = b.split('/');
+            const valA = partsA.length === 2 ? partsA[1] + partsA[0] : a;
+            const valB = partsB.length === 2 ? partsB[1] + partsB[0] : b;
+            return valA.localeCompare(valB);
+        });
+        const mesesMap = {
+            '01': 'JAN', '02': 'FEV', '03': 'MAR', '04': 'ABR', '05': 'MAI', '06': 'JUN',
+            '07': 'JUL', '08': 'AGO', '09': 'SET', '10': 'OUT', '11': 'NOV', '12': 'DEZ'
+        };
+        const formatadasComps = comps.map(cmp => {
+            const partes = cmp.split('/');
+            return partes.length === 2 ? (mesesMap[partes[0]] || partes[0]) + '/' + partes[1] : cmp;
+        });
+        return { comps, formatadasComps };
+    },
+
+    _buildMensalProcedimentosTable(linhasGrupo, totalRowCode, totalRowLabel) {
+        const { comps, formatadasComps } = this._sortAndFormatComps(linhasGrupo);
+
+        const procAgrupados = {};
+        linhasGrupo.forEach(l => {
+            const cleanCode = String(l.proc || '').replace(/\D/g, '');
+            if (!procAgrupados[cleanCode]) {
+                const sigtapItem = (typeof window.getSigtapProcedimento === 'function') ? window.getSigtapProcedimento(cleanCode) : null;
+                const desc = (sigtapItem && sigtapItem.nome) || (window.SIGTAP && window.SIGTAP[cleanCode]) || 'Procedimento ' + cleanCode;
+                procAgrupados[cleanCode] = { codigo: cleanCode, descricao: desc, totaisPorComp: {}, totalGeral: 0 };
+                comps.forEach(c => procAgrupados[cleanCode].totaisPorComp[c] = 0);
+            }
+            procAgrupados[cleanCode].totaisPorComp[l.cmp] += l.qtdAprovada;
+            procAgrupados[cleanCode].totalGeral += l.qtdAprovada;
+        });
+
+        const rows = [];
+        const totaisGerais = { total: 0 };
+        comps.forEach(c => totaisGerais[c] = 0);
+
+        Object.values(procAgrupados)
+            .sort((a, b) => b.totalGeral - a.totalGeral)
+            .forEach(p => {
+                const row = [p.codigo, p.descricao];
+                comps.forEach(c => {
+                    const val = p.totaisPorComp[c];
+                    row.push(val > 0 ? val.toLocaleString('pt-BR') : '-');
+                    totaisGerais[c] += val;
+                });
+                row.push(p.totalGeral.toLocaleString('pt-BR'));
+                totaisGerais.total += p.totalGeral;
+                rows.push(row);
+            });
+
+        const totalRow = [totalRowCode, totalRowLabel];
+        comps.forEach(c => totalRow.push(totaisGerais[c].toLocaleString('pt-BR')));
+        totalRow.push(totaisGerais.total.toLocaleString('pt-BR'));
+        rows.push(totalRow);
+
+        return {
+            headRow: ['Código', 'Descrição', ...formatadasComps, 'TOTAL GERAL'],
+            rows,
+            formatadasComps
+        };
+    },
+
+    _buildResumoUnidadesMensalTable(unidades, allLinhas) {
+        const { comps, formatadasComps } = this._sortAndFormatComps(allLinhas);
+        const rows = [];
+        const totaisGerais = { total: 0 };
+        comps.forEach(c => totaisGerais[c] = 0);
+
+        unidades.forEach((unit, idx) => {
+            const totaisPorComp = {};
+            comps.forEach(c => totaisPorComp[c] = 0);
+            let totalUnidade = 0;
+
+            unit.linhas.forEach(l => {
+                const qtd = Number(l.qtdAprovada || 0);
+                if (totaisPorComp[l.cmp] !== undefined) {
+                    totaisPorComp[l.cmp] += qtd;
+                }
+                totalUnidade += qtd;
+            });
+
+            const row = [String(idx + 1), unit.uCnes || '-', String(unit.uNome || 'UNIDADE').toUpperCase()];
+            comps.forEach(c => {
+                const val = totaisPorComp[c];
+                row.push(val > 0 ? val.toLocaleString('pt-BR') : '-');
+                totaisGerais[c] += val;
+            });
+            row.push(totalUnidade.toLocaleString('pt-BR'));
+            totaisGerais.total += totalUnidade;
+            rows.push(row);
+        });
+
+        const totalRow = ['TOTAL', '', `Todas as unidades (${unidades.length})`];
+        comps.forEach(c => totalRow.push(totaisGerais[c].toLocaleString('pt-BR')));
+        totalRow.push(totaisGerais.total.toLocaleString('pt-BR'));
+        rows.push(totalRow);
+
+        return {
+            headRow: ['#', 'CNES', 'Unidade', ...formatadasComps, 'TOTAL GERAL'],
+            rows,
+            formatadasComps
+        };
+    },
+
+    async _renderMensalProcedimentosPage(doc, d, pageW, margin, headerTitle, cardTitle, tableData, customColumnStyles = null) {
+        const dClone = { ...d, competencia: tableData.formatadasComps.join('  ') };
+        const headerInfo = await this.drawUnifiedHeader(doc, dClone, headerTitle, pageW, margin);
+        const tableStartY = Math.max(45, Math.ceil((headerInfo ? headerInfo.headerBottomY : 30) + 14));
+
+        doc.autoTable({
+            startY: tableStartY,
+            margin: { left: margin, right: margin },
+            head: [tableData.headRow],
+            body: tableData.rows,
+            styles: { fontSize: 7.5, halign: 'center', lineWidth: 0.1, lineColor: [200, 200, 200], textColor: 0 },
+            headStyles: { fillColor: [30, 64, 175], textColor: 255, fontStyle: 'bold', halign: 'center' },
+            columnStyles: customColumnStyles || {
+                0: { halign: 'center', fontStyle: 'bold', cellWidth: 25 },
+                1: { halign: 'left', cellWidth: 'auto' }
+            },
+            alternateRowStyles: { fillColor: [245, 248, 250] },
+            didParseCell: data => {
+                if (data.row.index === tableData.rows.length - 1) {
+                    data.cell.styles.fillColor = [220, 230, 245];
+                    data.cell.styles.textColor = [15, 30, 90];
+                    data.cell.styles.fontStyle = 'bold';
+                    data.cell.styles.fontSize = 8.5;
+                }
+            },
+            didDrawPage: data => this.drawTableCard(doc, data, cardTitle)
+        });
+    },
+
     exportRelatorioMensalSubgrupoPDF(subgrupoPrefix) {
         const d = APP_STATE.filteredData || APP_STATE.data;
         if (!d) { showToast('⚠️ Carregue os dados antes de exportar.', 'warn'); return; }
@@ -868,61 +1228,25 @@ const PDFExport = {
                 const pageW = doc.internal.pageSize.getWidth();
                 const pageH = doc.internal.pageSize.getHeight();
                 const margin = 14;
-                
-                // Filtrar linhas
-                let linhas = [];
-                if (window.datasets && window.datasets.length > 0) {
-                    window.datasets.forEach(ds => {
-                        if (ds.linhas) linhas = linhas.concat(ds.linhas);
-                    });
-                } else if (d.linhas) {
-                    linhas = d.linhas;
-                }
-                
-                if (!linhas || linhas.length === 0) {
+
+                const { emptyRaw, linhas } = this._collectMensalSigtapLinhas(d);
+                if (emptyRaw) {
                     showToast('⚠️ Nenhuma linha de detalhe encontrada nos dados carregados.', 'warn');
-                    hideLoading();
                     return;
                 }
 
-                // Aplicar filtros da interface (APP_STATE.filters)
-                const f = APP_STATE && APP_STATE.filters ? APP_STATE.filters : null;
-                if (f) {
-                    if (f.ano && f.ano !== 'all') {
-                        linhas = linhas.filter(l => {
-                            const lAno = l.cmp ? l.cmp.split('/')[1] : '';
-                            return lAno === String(f.ano);
-                        });
-                    }
-                    if (f.mes && f.mes !== 'all') {
-                        linhas = linhas.filter(l => {
-                            const lMes = l.mes || (l.cmp ? l.cmp.split('/')[0] : '');
-                            return lMes === f.mes;
-                        });
-                    }
-                    if (f.unidade && f.unidade !== 'all') {
-                        linhas = linhas.filter(l => String(l.uId) === String(f.unidade));
-                    }
-                    if (f.cbo && f.cbo !== 'all') {
-                        linhas = linhas.filter(l => String(l.cbo) === String(f.cbo));
-                    }
-                }
-
+                const normalizeProcDigits = (procVal) => String(procVal || '').replace(/\D/g, '');
                 let subgruposToProcess = [];
                 if (subgrupoPrefix && subgrupoPrefix !== 'all') {
                     subgruposToProcess = [subgrupoPrefix];
                 } else {
                     const subSet = new Set();
-                    linhas.forEach(l => {
-                        const proc = String(l.proc).padStart(10, '0');
-                        subSet.add(proc.substring(0, 4));
-                    });
+                    linhas.forEach(l => subSet.add(normalizeProcDigits(l.proc).substring(0, 4)));
                     subgruposToProcess = Array.from(subSet).sort();
                 }
 
                 if (subgruposToProcess.length === 0) {
-                    showToast('⚠️ Nenhuma produção encontrada para exportar.', 'warn');
-                    hideLoading();
+                    showToast('⚠️ Nenhuma produção com procedimento SIGTAP válido encontrada para exportar.', 'warn');
                     return;
                 }
 
@@ -932,7 +1256,7 @@ const PDFExport = {
                     const sgPrefix = subgruposToProcess[i];
                     const nomeSubgrupo = window.SIGTAP_SUBGRUPOS && window.SIGTAP_SUBGRUPOS[sgPrefix] ? window.SIGTAP_SUBGRUPOS[sgPrefix] : 'Subgrupo ' + sgPrefix;
 
-                    const linhasSg = linhas.filter(l => String(l.proc).padStart(10, '0').startsWith(sgPrefix));
+                    const linhasSg = linhas.filter(l => normalizeProcDigits(l.proc).startsWith(sgPrefix));
                     if (linhasSg.length === 0) continue;
 
                     if (!isFirstTable) {
@@ -940,95 +1264,25 @@ const PDFExport = {
                     }
                     isFirstTable = false;
 
-                    // Obter competências únicas
-                    const compSet = new Set();
-                    linhasSg.forEach(l => compSet.add(l.cmp));
-                    // Ordenar competências por ano e mês
-                    const comps = Array.from(compSet).sort((a,b) => {
-                        const partsA = a.split('/');
-                        const partsB = b.split('/');
-                        const valA = partsA.length === 2 ? partsA[1] + partsA[0] : a;
-                        const valB = partsB.length === 2 ? partsB[1] + partsB[0] : b;
-                        return valA.localeCompare(valB);
-                    });
+                    const tableData = this._buildMensalProcedimentosTable(
+                        linhasSg,
+                        `TOTAL ${sgPrefix}`,
+                        'Todos os procedimentos do subgrupo'
+                    );
+                    await this._renderMensalProcedimentosPage(
+                        doc,
+                        d,
+                        pageW,
+                        margin,
+                        'RELATÓRIO DE PROCEDIMENTOS POR COMPETÊNCIA',
+                        `RELATÓRIO MENSAL - SUBGRUPO ${sgPrefix} - ${nomeSubgrupo.toUpperCase()}`,
+                        tableData
+                    );
+                }
 
-                    // Agrupar por procedimento
-                    const procAgrupados = {};
-                    linhasSg.forEach(l => {
-                        const cleanCode = String(l.proc).replace(/\D/g, '');
-                        if (!procAgrupados[cleanCode]) {
-                            const desc = (window.SIGTAP && window.SIGTAP[cleanCode]) || 'Procedimento ' + cleanCode;
-                            procAgrupados[cleanCode] = { codigo: cleanCode, descricao: desc, totaisPorComp: {}, totalGeral: 0 };
-                            comps.forEach(c => procAgrupados[cleanCode].totaisPorComp[c] = 0);
-                        }
-                        procAgrupados[cleanCode].totaisPorComp[l.cmp] += l.qtdAprovada;
-                        procAgrupados[cleanCode].totalGeral += l.qtdAprovada;
-                    });
-
-                    // Converter para array de linhas para a tabela
-                    const rows = [];
-                    const totaisGerais = { total: 0 };
-                    comps.forEach(c => totaisGerais[c] = 0);
-
-                    Object.values(procAgrupados)
-                        .sort((a,b) => b.totalGeral - a.totalGeral)
-                        .forEach(p => {
-                            const row = [ p.codigo, p.descricao ];
-                            comps.forEach(c => {
-                                const val = p.totaisPorComp[c];
-                                row.push(val > 0 ? val.toLocaleString('pt-BR') : '-');
-                                totaisGerais[c] += val;
-                            });
-                            row.push(p.totalGeral.toLocaleString('pt-BR'));
-                            totaisGerais.total += p.totalGeral;
-                            rows.push(row);
-                        });
-
-                    // Linha TOTAL do subgrupo
-                    const totalRow = [ `TOTAL ${sgPrefix}`, 'Todos os procedimentos do subgrupo' ];
-                    comps.forEach(c => totalRow.push(totaisGerais[c].toLocaleString('pt-BR')));
-                    totalRow.push(totaisGerais.total.toLocaleString('pt-BR'));
-                    rows.push(totalRow);
-
-                    const mesesMap = {
-                        '01':'JAN', '02':'FEV', '03':'MAR', '04':'ABR', '05':'MAI', '06':'JUN',
-                        '07':'JUL', '08':'AGO', '09':'SET', '10':'OUT', '11':'NOV', '12':'DEZ'
-                    };
-                    
-                    const formatadasComps = comps.map(cmp => {
-                        const partes = cmp.split('/');
-                        return partes.length === 2 ? (mesesMap[partes[0]] || partes[0]) + '/' + partes[1] : cmp;
-                    });
-
-                    const headRow = ['Código', 'Descrição', ...formatadasComps, 'TOTAL GERAL'];
-
-                    // Renderizar o Header unificado
-                    const titulo = `RELATÓRIO DE PROCEDIMENTOS POR COMPETÊNCIA`;
-                    const dClone = { ...d, competencia: formatadasComps.join('  ') };
-                    await this.drawUnifiedHeader(doc, dClone, titulo, pageW, margin);
-
-                    doc.autoTable({
-                        startY: 45,
-                        margin: { left: margin, right: margin },
-                        head: [headRow],
-                        body: rows,
-                        styles: { fontSize: 7.5, halign: 'center', lineWidth: 0.1, lineColor: [200, 200, 200], textColor: 0 },
-                        headStyles: { fillColor: [30, 64, 175], textColor: 255, fontStyle: 'bold', halign: 'center' },
-                        columnStyles: {
-                            0: { halign: 'center', fontStyle: 'bold', cellWidth: 25 },
-                            1: { halign: 'left', cellWidth: 'auto' }
-                        },
-                        alternateRowStyles: { fillColor: [245, 248, 250] },
-                        didParseCell: data => {
-                            if (data.row.index === rows.length - 1) { // Linha de TOTAL (última linha)
-                                data.cell.styles.fillColor = [220, 230, 245];
-                                data.cell.styles.textColor = [15, 30, 90];
-                                data.cell.styles.fontStyle = 'bold';
-                                data.cell.styles.fontSize = 8.5;
-                            }
-                        },
-                        didDrawPage: data => this.drawTableCard(doc, data, `RELATÓRIO MENSAL - SUBGRUPO ${sgPrefix} - ${nomeSubgrupo.toUpperCase()}`)
-                    });
+                if (isFirstTable) {
+                    showToast('⚠️ Nenhuma produção com procedimento SIGTAP válido encontrada para o subgrupo selecionado.', 'warn');
+                    return;
                 }
 
                 const totalPages = doc.internal.getNumberOfPages();
@@ -1043,6 +1297,134 @@ const PDFExport = {
             } catch(e) {
                 console.error(e);
                 showToast('❌ Erro ao gerar PDF do Subgrupo: ' + e.message, 'error');
+            } finally {
+                hideLoading();
+            }
+        }, 800);
+    },
+
+    exportRelatorioMensalSubgrupoUnidadePDF(subgrupoPrefix) {
+        const d = APP_STATE.filteredData || APP_STATE.data;
+        if (!d) { showToast('⚠️ Carregue os dados antes de exportar.', 'warn'); return; }
+
+        showLoading('Gerando PDF Mensal por Unidade...');
+
+        setTimeout(async () => {
+            try {
+                const scaarImg = window.SCAAR_LOGO_BASE64 || null;
+                const { jsPDF } = window.jspdf;
+
+                const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+                const pageW = doc.internal.pageSize.getWidth();
+                const pageH = doc.internal.pageSize.getHeight();
+                const margin = 14;
+
+                const { emptyRaw, linhas: collectedLinhas } = this._collectMensalSigtapLinhas(d);
+                if (emptyRaw) {
+                    showToast('⚠️ Nenhuma linha de detalhe encontrada nos dados carregados.', 'warn');
+                    return;
+                }
+
+                let linhas = collectedLinhas;
+                const hasSubgrupoFilter = Boolean(subgrupoPrefix && subgrupoPrefix !== 'all');
+                if (hasSubgrupoFilter) {
+                    linhas = linhas.filter(l => String(l.proc || '').replace(/\D/g, '').startsWith(subgrupoPrefix));
+                }
+
+                if (linhas.length === 0) {
+                    showToast('⚠️ Nenhuma produção com procedimento SIGTAP válido encontrada para exportar.', 'warn');
+                    return;
+                }
+
+                // Agrupar linhas por unidade (ordenando da maior produção total para a menor)
+                const unitMap = new Map();
+                linhas.forEach(l => {
+                    const key = l.uId || l.uCnes || l.uNome || 'sem-unidade';
+                    if (!unitMap.has(key)) {
+                        unitMap.set(key, {
+                            uId: l.uId || key,
+                            uCnes: l.uCnes || '',
+                            uNome: l.uNome || 'UNIDADE NÃO IDENTIFICADA',
+                            totalQtd: 0,
+                            linhas: []
+                        });
+                    }
+                    const group = unitMap.get(key);
+                    group.totalQtd += Number(l.qtdAprovada || 0);
+                    group.linhas.push(l);
+                });
+
+                const unidades = Array.from(unitMap.values()).sort((a, b) => b.totalQtd - a.totalQtd);
+                const nomeSubgrupo = hasSubgrupoFilter && window.SIGTAP_SUBGRUPOS && window.SIGTAP_SUBGRUPOS[subgrupoPrefix]
+                    ? window.SIGTAP_SUBGRUPOS[subgrupoPrefix]
+                    : '';
+                const headerTitle = hasSubgrupoFilter
+                    ? `RELATÓRIO DE PROCEDIMENTOS POR UNIDADE — SUBGRUPO ${subgrupoPrefix}`
+                    : 'RELATÓRIO DE PROCEDIMENTOS POR UNIDADE E COMPETÊNCIA';
+
+                for (let i = 0; i < unidades.length; i++) {
+                    if (i > 0) {
+                        doc.addPage();
+                    }
+                    const unit = unidades[i];
+                    const tableData = this._buildMensalProcedimentosTable(
+                        unit.linhas,
+                        'TOTAL',
+                        'Todos os procedimentos da unidade'
+                    );
+                    const cnesPrefix = unit.uCnes ? `${unit.uCnes} - ` : '';
+                    const subgrupoTag = hasSubgrupoFilter
+                        ? ` | SUBGRUPO ${subgrupoPrefix}${nomeSubgrupo ? ' - ' + nomeSubgrupo.toUpperCase() : ''}`
+                        : '';
+                    const cardTitle = `UNIDADE: ${cnesPrefix}${String(unit.uNome).toUpperCase()}${subgrupoTag}`;
+
+                    await this._renderMensalProcedimentosPage(
+                        doc,
+                        d,
+                        pageW,
+                        margin,
+                        headerTitle,
+                        cardTitle,
+                        tableData
+                    );
+                }
+
+                // Última página: Tabela consolidada listando todas as unidades em ordem e totais mensais/gerais
+                doc.addPage();
+                const resumoTableData = this._buildResumoUnidadesMensalTable(unidades, linhas);
+                const subgrupoResumoTag = hasSubgrupoFilter
+                    ? ` — SUBGRUPO ${subgrupoPrefix}${nomeSubgrupo ? ' - ' + nomeSubgrupo.toUpperCase() : ''}`
+                    : '';
+                await this._renderMensalProcedimentosPage(
+                    doc,
+                    d,
+                    pageW,
+                    margin,
+                    headerTitle,
+                    `RESUMO CONSOLIDADO POR UNIDADE${subgrupoResumoTag}`,
+                    resumoTableData,
+                    {
+                        0: { halign: 'center', fontStyle: 'bold', cellWidth: 12 },
+                        1: { halign: 'center', cellWidth: 22 },
+                        2: { halign: 'left', cellWidth: 'auto' }
+                    }
+                );
+
+                const totalPages = doc.internal.getNumberOfPages();
+                for (let i = 1; i <= totalPages; i++) {
+                    doc.setPage(i);
+                    this.addFooter(doc, pageW, pageH, i, totalPages, scaarImg);
+                }
+
+                const mun = d.municipio || 'Bacabal';
+                const pdfName = hasSubgrupoFilter
+                    ? `ARGOS_Subgrupo_${subgrupoPrefix}_Por_Unidade_${mun}.pdf`
+                    : `ARGOS_Procedimentos_Por_Unidade_${mun}.pdf`;
+                doc.save(pdfName);
+                showToast('✅ PDF Mensal por Unidade exportado com sucesso!', 'success');
+            } catch(e) {
+                console.error(e);
+                showToast('❌ Erro ao gerar PDF por Unidade: ' + e.message, 'error');
             } finally {
                 hideLoading();
             }
@@ -1065,7 +1447,8 @@ const PDFExport = {
                 const pageH = doc.internal.pageSize.getHeight();
                 const margin = 14;
 
-                await this.drawUnifiedHeader(doc, d, 'Relatório de Produção Consolidada por Profissão (CBO)', pageW, margin);
+                const headerInfo = await this.drawUnifiedHeader(doc, d, 'Relatório de Produção Consolidada por Profissão (CBO)', pageW, margin);
+                const tableStartY = Math.max(45, Math.ceil((headerInfo ? headerInfo.headerBottomY : 30) + 14));
 
                 const rows = [];
                 const rowsDOM = document.querySelectorAll('#tableCbo tbody tr.cbo-row');
@@ -1113,7 +1496,7 @@ const PDFExport = {
                 ]);
 
                 doc.autoTable({
-                    startY: 45,
+                    startY: tableStartY,
                     margin: { left: margin, right: margin },
                     head: [['#', 'Código CBO', 'Profissão / Especialidade', 'Qtd. Aprovada', 'Valor Aprovado (R$)', '% do Faturamento']],
                     body: rows,
@@ -1169,7 +1552,8 @@ const PDFExport = {
                 const pageH = doc.internal.pageSize.getHeight();
                 const margin = 14;
 
-                await this.drawUnifiedHeader(doc, d, 'Relatório de Unidades Executoras', pageW, margin);
+                const headerInfo = await this.drawUnifiedHeader(doc, d, 'Relatório de Unidades Executoras', pageW, margin);
+                const tableStartY = Math.max(45, Math.ceil((headerInfo ? headerInfo.headerBottomY : 30) + 14));
 
                 const rows = [];
                 const rowsDOM = document.querySelectorAll('#tableUnidades tbody tr');
@@ -1223,7 +1607,7 @@ const PDFExport = {
                 const dynamicCellPadding = useCompactLayout ? 1.6 : 2.5;
 
                 doc.autoTable({
-                    startY: 45,
+                    startY: tableStartY,
                     margin: { left: margin, right: margin },
                     head: [['#', 'Unidade de Saúde', 'Qtd. Aprovada', 'Valor Aprovado (R$)', '% Aprovação', 'Status']],
                     body: rows,
@@ -1284,7 +1668,8 @@ const PDFExport = {
                 const pageH = doc.internal.pageSize.getHeight();
                 const margin = 14;
 
-                await this.drawUnifiedHeader(doc, d, 'Relatório de Eficiência de Faturamento por Unidade', pageW, margin);
+                const headerInfo = await this.drawUnifiedHeader(doc, d, 'Relatório de Eficiência de Faturamento por Unidade', pageW, margin);
+                const tableStartY = Math.max(45, Math.ceil((headerInfo ? headerInfo.headerBottomY : 30) + 14));
 
                 const rows = [];
                 const rowsDOM = document.querySelectorAll('#tableEficiencia tbody tr');
@@ -1358,7 +1743,7 @@ const PDFExport = {
                 const dynamicCellPadding = rowCount > 25 ? 0.8 : (useCompactLayout ? 1.0 : 2.0);
 
                 doc.autoTable({
-                    startY: 45,
+                    startY: tableStartY,
                     margin: { left: margin, right: margin },
                     head: [['RANK', 'CNES', 'Unidade de Saúde', 'Qtd. Apresentada', 'Qtd. Aprovada', '% Qtd.', 'Valor Apresentado', 'Valor Aprovado', '% Fin.', 'Glosa (R$)', 'Status']],
                     body: rows,
