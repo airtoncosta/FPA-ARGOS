@@ -269,6 +269,7 @@ test('index.html e app.js integram a secao Comparativos Gerenciais e seus contai
     assert.match(html, /js\/comparativos-engine\.js/);
     assert.match(html, /js\/comparativos-module\.js/);
     assert.match(appSource, /ComparativosModule/);
+    assert.match(appSource, /section === 'comparativos'[\s\S]*?filterBar\.style\.display = 'none'/);
 
     const fallbackIdx = html.indexOf('id="compFallbackBanner"');
     const temporalIdx = html.indexOf('id="compTemporalTableContainer"');

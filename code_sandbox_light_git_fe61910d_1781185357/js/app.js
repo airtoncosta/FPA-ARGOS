@@ -595,7 +595,7 @@ function navigateTo(section) {
     // Ocultar ou Mostrar a barra de filtros dependendo da seção
     const filterBar = document.getElementById('filter-bar');
     if (filterBar) {
-        if (section === 'minha-conta' || section === 'usuarios' || section === 'relatorios' || section === 'arquivos' || section === 'sigtap' || section === 'producoes-bpa' || section === 'editor-bpa' || section === 'conciliacao-fns' || section === 'cnes' || section === 'producao-profissional-cns' || section === 'download-sistema' || section === 'radar-blog') {
+        if (section === 'minha-conta' || section === 'usuarios' || section === 'relatorios' || section === 'arquivos' || section === 'sigtap' || section === 'producoes-bpa' || section === 'editor-bpa' || section === 'conciliacao-fns' || section === 'cnes' || section === 'producao-profissional-cns' || section === 'download-sistema' || section === 'radar-blog' || section === 'comparativos') {
             filterBar.style.display = 'none';
         } else {
             filterBar.style.display = 'flex';
