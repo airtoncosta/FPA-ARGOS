@@ -629,5 +629,16 @@ test('ComparativosModule exibe bloco Variacao Temporal em largura total com 4 ab
     elMap.get('compTemporalGranularity').value = 'quadrimestre';
     elMap.get('compTemporalGranularity').dispatchEvent({ type: 'change', target: elMap.get('compTemporalGranularity') });
     assert.match(elMap.get('compTemporalTableContainer').innerHTML, /1º Quad\/2026/);
+
+    // Verificar classes de contraste/alternancia de periodos e layout compacto sem estouro horizontal para 2 periodos
+    const cssSrc = fs.readFileSync(
+        path.join(__dirname, '../../code_sandbox_light_git_fe61910d_1781185357/css/style.css'),
+        'utf8'
+    );
+    assert.match(cssSrc, /\.comp-temporal-subtitle\s*\{[^}]*rgba\(255,\s*255,\s*255/s);
+    assert.match(tableHtml, /comp-temporal-table is-compact/);
+    assert.match(tableHtml, /comp-period-even/);
+    assert.match(tableHtml, /comp-period-odd/);
+    assert.match(tableHtml, /comp-delta-stack/);
 });
 

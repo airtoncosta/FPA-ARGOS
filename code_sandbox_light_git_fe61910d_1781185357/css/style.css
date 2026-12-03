@@ -9105,9 +9105,9 @@ html {
 }
 
 .comp-temporal-subtitle {
-    font-size: 0.74rem;
-    font-weight: 400;
-    color: var(--gray-500);
+    font-size: 0.78rem;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.92);
 }
 
 .comp-temporal-tabs {
@@ -9243,9 +9243,19 @@ html {
 .comp-temporal-table td {
     padding: 0.48rem 0.6rem;
     border-bottom: 1px solid var(--gray-200);
-    border-right: 1px solid var(--gray-100);
+    border-right: 1px solid var(--gray-200);
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
+}
+
+.comp-temporal-table.is-compact th,
+.comp-temporal-table.is-compact td {
+    padding: 0.34rem 0.36rem;
+    font-size: 0.72rem;
+}
+
+.comp-temporal-table.is-compact thead th {
+    white-space: normal;
 }
 
 .comp-temporal-table thead th {
@@ -9262,19 +9272,86 @@ html {
     left: 0;
     background: var(--white);
     z-index: 2;
-    min-width: 240px;
-    max-width: 340px;
+    min-width: 210px;
+    max-width: 300px;
     white-space: normal;
-    border-right: 2px solid var(--gray-200);
+    line-height: 1.25;
+    border-right: 2px solid var(--gray-300);
     font-weight: 600;
 }
 
+.comp-temporal-table.is-compact th:first-child,
+.comp-temporal-table.is-compact td:first-child {
+    min-width: 145px;
+    max-width: 205px;
+}
+
+/* Alternância visual evidente entre períodos e blocos */
+.comp-temporal-table thead th.comp-period-even {
+    background: #dbeafe;
+    color: #1e3a8a;
+}
+
+.comp-temporal-table tbody td.comp-period-even {
+    background: #f0f7ff;
+}
+
+.comp-temporal-table thead th.comp-period-odd {
+    background: #cbd5e1;
+    color: #0f172a;
+}
+
+.comp-temporal-table tbody td.comp-period-odd {
+    background: #e2e8f0;
+}
+
+.comp-temporal-table thead th.comp-period-total {
+    background: #d1fae5;
+    color: #065f46;
+}
+
+.comp-temporal-table tbody td.comp-period-total {
+    background: #ecfdf5;
+    font-weight: 600;
+}
+
+.comp-temporal-table thead th.comp-period-avg {
+    background: #f1f5f9;
+    color: #334155;
+}
+
+.comp-temporal-table tbody td.comp-period-avg {
+    background: #f8fafc;
+}
+
+.comp-temporal-table th.comp-group-start,
+.comp-temporal-table td.comp-group-start {
+    border-left: 2px solid #94a3b8;
+}
+
+.comp-temporal-table tbody tr:hover td:not(.comp-temporal-total-row td) {
+    filter: brightness(0.97);
+}
+
+.comp-delta-stack {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+}
+
+.comp-delta-stack .comp-delta-badge {
+    margin-left: 0 !important;
+    font-size: 0.71rem;
+    padding: 0.14rem 0.42rem;
+}
+
 .comp-temporal-total-row td {
-    background: #eff6ff !important;
+    background: #dbeafe !important;
     color: var(--sus-blue);
     font-weight: 700;
-    border-top: 2px solid #bfdbfe;
-    border-bottom: 2px solid #bfdbfe;
+    border-top: 2px solid #60a5fa;
+    border-bottom: 2px solid #60a5fa;
 }
 
 .comp-zerado-tag {

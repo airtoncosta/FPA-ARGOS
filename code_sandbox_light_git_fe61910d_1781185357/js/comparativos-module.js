@@ -681,7 +681,7 @@
     }
 
     function formatMultiDeltaBadge(row, displayMode) {
-        if (row.novoNoUltimoPeriodo) return '<span class="comp-delta-badge comp-delta-new">Novo</span>';
+        if (row.novoNoUltimoPeriodo) return '<div class="comp-delta-stack"><span class="comp-delta-badge comp-delta-new">Novo</span></div>';
         const parts = [];
         if (displayMode !== 'qtd') {
             const sign = row.deltaValorAbs > 0 ? '+' : '';
@@ -694,9 +694,9 @@
             const signQ = row.deltaQtdAbs > 0 ? '+' : '';
             const pctQ = row.deltaQtdPct !== null ? ` (${row.deltaQtdPct > 0 ? '+' : ''}${row.deltaQtdPct.toFixed(1).replace('.', ',')}%)` : '';
             const clsQ = row.deltaQtdAbs > 0 ? 'comp-delta-up' : (row.deltaQtdAbs < 0 ? 'comp-delta-down' : 'comp-delta-neutral');
-            parts.push(`<span class="comp-delta-badge ${clsQ}" style="margin-left:3px;">${signQ}${escapeHtml(fmtNum(row.deltaQtdAbs))} un.${escapeHtml(pctQ)}</span>`);
+            parts.push(`<span class="comp-delta-badge ${clsQ}">${signQ}${escapeHtml(fmtNum(row.deltaQtdAbs))} un.${escapeHtml(pctQ)}</span>`);
         }
-        return parts.join(' ');
+        return `<div class="comp-delta-stack">${parts.join('')}</div>`;
     }
 
     function renderTemporalPeriodChips(availablePeriods, selectedPeriods) {
@@ -804,35 +804,40 @@
 
         const headerRow1 = [
             `<th rowspan="2">${escapeHtml(dimTitles[state.temporalDimension] || 'Descrição')}</th>`,
-            ...periods.map(p => `<th colspan="${colSpanPerPeriod}">${escapeHtml(p.label)}</th>`),
-            `<th colspan="${colSpanPerPeriod}">Total Período</th>`,
-            `<th colspan="${colSpanPerPeriod}">Média</th>`,
-            '<th rowspan="2">% Rede</th>',
-            `<th rowspan="2">Variação (${escapeHtml(multi.basePeriodKey || '—')} → ${escapeHtml(multi.lastPeriodKey || '—')})</th>`
+            ...periods.map((p, idx) => {
+                const pCls = idx % 2 === 0 ? 'comp-period-even' : 'comp-period-odd';
+                return `<th colspan="${colSpanPerPeriod}" class="${pCls} comp-group-start">${escapeHtml(p.label)}</th>`;
+            }),
+            `<th colspan="${colSpanPerPeriod}" class="comp-period-total comp-group-start">Total Período</th>`,
+            `<th colspan="${colSpanPerPeriod}" class="comp-period-avg comp-group-start">Média</th>`,
+            '<th rowspan="2" class="comp-group-start">% Rede</th>',
+            `<th rowspan="2" class="comp-group-start">Variação (${escapeHtml(multi.basePeriodKey || '—')} → ${escapeHtml(multi.lastPeriodKey || '—')})</th>`
         ].join('');
 
-        const subColsHtml = () => `${showQtd ? '<th>Qtd.</th>' : ''}${showVal ? '<th>Valor (R$)</th>' : ''}`;
+        const subColsHtml = (cls) =>
+            `${showQtd ? `<th class="${cls} comp-group-start">Qtd.</th>` : ''}` +
+            `${showVal ? `<th class="${cls}${!showQtd ? ' comp-group-start' : ''}">Valor (R$)</th>` : ''}`;
         const headerRow2 = [
-            ...periods.map(() => subColsHtml()),
-            subColsHtml(),
-            subColsHtml()
+            ...periods.map((_, idx) => subColsHtml(idx % 2 === 0 ? 'comp-period-even' : 'comp-period-odd')),
+            subColsHtml('comp-period-total'),
+            subColsHtml('comp-period-avg')
         ].join('');
 
-        const renderCells = (cellObj) => {
+        const renderCells = (cellObj, cls) => {
             const c = cellObj || { qtd: 0, valor: 0 };
-            return `${showQtd ? `<td class="text-right">${escapeHtml(fmtNum(c.qtd))}</td>` : ''}` +
-                   `${showVal ? `<td class="text-right">${escapeHtml(fmtMoeda(c.valor))}</td>` : ''}`;
+            return `${showQtd ? `<td class="text-right ${cls} comp-group-start">${escapeHtml(fmtNum(c.qtd))}</td>` : ''}` +
+                   `${showVal ? `<td class="text-right ${cls}${!showQtd ? ' comp-group-start' : ''}">${escapeHtml(fmtMoeda(c.valor))}</td>` : ''}`;
         };
 
         const t = multi.totals || {};
         const totalRowHtml = `
             <tr class="comp-temporal-total-row">
                 <td>Total da Rede (${fmtNum(rows.length)} itens exibidos)</td>
-                ${periods.map(p => renderCells((t.cells || {})[p.key])).join('')}
-                ${renderCells({ qtd: t.totalQtd, valor: t.totalValor })}
-                ${renderCells({ qtd: t.mediaQtd, valor: t.mediaValor })}
-                <td class="text-right">100,0%</td>
-                <td class="text-right">${periods.length >= 2 ? formatMultiDeltaBadge({ deltaValorAbs: t.deltaValorAbs, deltaValorPct: t.deltaValorPct, deltaQtdAbs: t.deltaQtdAbs, deltaQtdPct: t.deltaQtdPct }, mode) : '—'}</td>
+                ${periods.map((p, idx) => renderCells((t.cells || {})[p.key], idx % 2 === 0 ? 'comp-period-even' : 'comp-period-odd')).join('')}
+                ${renderCells({ qtd: t.totalQtd, valor: t.totalValor }, 'comp-period-total')}
+                ${renderCells({ qtd: t.mediaQtd, valor: t.mediaValor }, 'comp-period-avg')}
+                <td class="text-right comp-group-start">100,0%</td>
+                <td class="text-right comp-group-start">${periods.length >= 2 ? formatMultiDeltaBadge({ deltaValorAbs: t.deltaValorAbs, deltaValorPct: t.deltaValorPct, deltaQtdAbs: t.deltaQtdAbs, deltaQtdPct: t.deltaQtdPct }, mode) : '—'}</td>
             </tr>
         `;
 
@@ -847,11 +852,11 @@
                 const zeradoTag = r.zeradoUltimoPeriodo ? '<span class="comp-zerado-tag">Zerado</span>' : '';
                 return `<tr>
                     <td>${label}${zeradoTag}</td>
-                    ${periods.map(p => renderCells(r.cells[p.key])).join('')}
-                    ${renderCells({ qtd: r.totalQtd, valor: r.totalValor })}
-                    ${renderCells({ qtd: r.mediaQtd, valor: r.mediaValor })}
-                    <td class="text-right">${escapeHtml(fmtPct(r.pctParticipacao))}</td>
-                    <td class="text-right">${periods.length >= 2 ? formatMultiDeltaBadge(r, mode) : '—'}</td>
+                    ${periods.map((p, idx) => renderCells(r.cells[p.key], idx % 2 === 0 ? 'comp-period-even' : 'comp-period-odd')).join('')}
+                    ${renderCells({ qtd: r.totalQtd, valor: r.totalValor }, 'comp-period-total')}
+                    ${renderCells({ qtd: r.mediaQtd, valor: r.mediaValor }, 'comp-period-avg')}
+                    <td class="text-right comp-group-start">${escapeHtml(fmtPct(r.pctParticipacao))}</td>
+                    <td class="text-right comp-group-start">${periods.length >= 2 ? formatMultiDeltaBadge(r, mode) : '—'}</td>
                 </tr>`;
             }).join('');
 
@@ -859,8 +864,11 @@
             ? `<div style="padding:0.55rem 1rem;font-size:0.76rem;color:#64748b;background:#f8fafc;border-top:1px solid #e2e8f0;">Exibindo os primeiros ${MAX_ROWS} de ${rows.length} itens. Use a busca acima para localizar um item específico.</div>`
             : '';
 
+        const isCompact = periods.length <= 3;
+        container.classList.toggle('is-no-scroll', periods.length <= 2);
+
         container.innerHTML = `
-            <table class="comp-temporal-table">
+            <table class="comp-temporal-table ${isCompact ? 'is-compact' : ''}">
                 <thead>
                     <tr>${headerRow1}</tr>
                     <tr>${headerRow2}</tr>
