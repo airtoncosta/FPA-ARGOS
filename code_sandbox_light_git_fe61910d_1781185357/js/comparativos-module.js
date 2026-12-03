@@ -801,6 +801,328 @@
         renderPresentationSlide();
     }
 
+    function captureCanvasImage(canvasId) {
+        const el = $(canvasId);
+        if (!el || typeof el.toDataURL !== 'function') return null;
+        try {
+            const url = el.toDataURL('image/png', 1.0);
+            return url && url.startsWith('data:image/') ? url : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function formatDeltaText(item) {
+        if (item.novo) return 'Novo';
+        const sign = item.deltaAbs > 0 ? '+' : '';
+        const pct = item.deltaPct !== null ? ` (${item.deltaPct > 0 ? '+' : ''}${item.deltaPct.toFixed(1).replace('.', ',')}%)` : '';
+        return `${sign}${fmtMetric(item.deltaAbs)}${pct}`;
+    }
+
+    async function exportPDF() {
+        if (!root.jspdf || !root.jspdf.jsPDF) {
+            if (typeof root.showToast === 'function') root.showToast('Biblioteca jsPDF não carregada.', 'error');
+            return;
+        }
+        if (!state.lastSnapshot) render(state.lastData);
+        const snapshot = state.lastSnapshot;
+        if (!snapshot) return;
+
+        const doc = new root.jspdf.jsPDF('l', 'mm', 'a4');
+        const pageW = doc.internal.pageSize.getWidth();
+        const pageH = doc.internal.pageSize.getHeight();
+        const margin = 12;
+        const dataRef = state.lastData || {};
+
+        let curY = 38;
+        if (root.PDFExport && typeof root.PDFExport.drawUnifiedHeader === 'function') {
+            const hInfo = await root.PDFExport.drawUnifiedHeader(
+                doc,
+                dataRef,
+                `Comparativos Gerenciais — ${metricLabel()}`,
+                pageW,
+                margin
+            );
+            curY = (hInfo && hInfo.headerBottomY ? hInfo.headerBottomY : 36) + 4;
+        } else {
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(13);
+            doc.text('ARGOS — Comparativos Gerenciais (Sala de Situação)', margin, 16);
+            curY = 24;
+        }
+
+        // KPIs resumidos
+        const t = snapshot.comparativoUnidades.totais || {};
+        const kpiW = (pageW - margin * 2 - 9) / 4;
+        const kpis = [
+            { label: 'UNIDADES ATIVAS', val: fmtNum((snapshot.comparativoUnidades.unidades || []).length) },
+            { label: 'VALOR APROVADO', val: fmtMoeda(t.valAprovado) },
+            { label: 'GLOSA FINANCEIRA', val: fmtMoeda(t.valGlosado) },
+            { label: '% APROVAÇÃO', val: fmtPct(t.pctAprovacaoVal) }
+        ];
+        kpis.forEach((k, idx) => {
+            const x = margin + idx * (kpiW + 3);
+            doc.setFillColor(248, 250, 252);
+            doc.setDrawColor(203, 213, 225);
+            doc.roundedRect(x, curY, kpiW, 15, 2, 2, 'FD');
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(7.5);
+            doc.setTextColor(100, 116, 139);
+            doc.text(k.label, x + 3, curY + 5);
+            doc.setFontSize(10.5);
+            doc.setTextColor(15, 23, 42);
+            doc.text(String(k.val), x + 3, curY + 11.5);
+        });
+        curY += 20;
+
+        // Insights
+        const ins = snapshot.insights || {};
+        const insightLines = [];
+        if (ins.liderFaturamento) insightLines.push(`• Líder em Faturamento: ${ins.liderFaturamento.nome} (${fmtMoeda(ins.liderFaturamento.valAprovado)})`);
+        if (ins.subgrupoLider) insightLines.push(`• ${state.nivel === 'grupo' ? 'Grupo' : 'Subgrupo'} Líder: ${ins.subgrupoLider.codigo} — ${ins.subgrupoLider.nome} (${fmtMetric(ins.subgrupoLider.total)})`);
+        if (ins.maiorCrescimento) insightLines.push(`• Maior Expansão: ${ins.maiorCrescimento.nome} (${formatDeltaText(ins.maiorCrescimento)})`);
+        if (ins.maiorGlosa) insightLines.push(`• Maior Glosa: ${ins.maiorGlosa.nome} (${fmtMoeda(ins.maiorGlosa.valGlosado)})`);
+
+        if (insightLines.length > 0) {
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(9);
+            doc.setTextColor(10, 75, 140);
+            doc.text('Destaques Gerenciais:', margin, curY);
+            curY += 4.5;
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(8);
+            doc.setTextColor(51, 65, 85);
+            insightLines.forEach(line => {
+                doc.text(line, margin + 2, curY);
+                curY += 4.2;
+            });
+            curY += 3;
+        }
+
+        // Gráficos na página 1
+        const imgUnits = captureCanvasImage('chartCompUnidadesBar');
+        const imgSub = captureCanvasImage('chartCompSubgrupoStacked');
+        const imgH = Math.max(48, pageH - curY - 14);
+        const halfW = (pageW - margin * 2 - 6) / 2;
+        if (imgUnits) doc.addImage(imgUnits, 'PNG', margin, curY, halfW, imgH);
+        if (imgSub) doc.addImage(imgSub, 'PNG', margin + halfW + 6, curY, halfW, imgH);
+
+        // Página 2: Ranking Unidades + Matriz Unidade x Subgrupo
+        doc.addPage();
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(11);
+        doc.setTextColor(10, 75, 140);
+        doc.text('1. Comparativo Consolidado por Unidade Executora', margin, 16);
+
+        const unitRows = (snapshot.comparativoUnidades.unidades || []).map(u => [
+            u.rank,
+            u.nome,
+            fmtNum(u.qtdAprovada),
+            fmtMoeda(u.valApresentado),
+            fmtMoeda(u.valAprovado),
+            fmtMoeda(u.valGlosado),
+            fmtPct(u.pctAprovacaoVal),
+            fmtPct(u.pctParticipacao)
+        ]);
+
+        doc.autoTable({
+            startY: 20,
+            margin: { left: margin, right: margin },
+            head: [['#', 'Unidade de Saúde', 'Qtd. Aprov.', 'Apresentado', 'Aprovado', 'Glosado', '% Aprov.', '% Part.']],
+            body: unitRows,
+            styles: { fontSize: 7.5, cellPadding: 2 },
+            headStyles: { fillColor: [10, 75, 140], textColor: 255 },
+            columnStyles: { 0: { halign: 'center' }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' }, 6: { halign: 'right' }, 7: { halign: 'right' } }
+        });
+
+        let matStartY = (doc.lastAutoTable ? doc.lastAutoTable.finalY : 80) + 8;
+        if (snapshot.matriz && snapshot.matriz.hasDetailedLines && snapshot.matriz.rows.length > 0) {
+            if (matStartY > pageH - 45) {
+                doc.addPage();
+                matStartY = 16;
+            }
+            const compact = root.ComparativosEngine.compactMatrizTopColumns(snapshot.matriz, Math.min(state.topLimit, 8));
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(11);
+            doc.setTextColor(10, 75, 140);
+            doc.text(`2. Matriz Unidade × ${state.nivel === 'grupo' ? 'Grupo' : 'Subgrupo'} SIGTAP (${metricLabel()})`, margin, matStartY);
+
+            const matHead = ['Unidade de Saúde', ...compact.columns.map(c => c.codigo), 'Total'];
+            const matBody = compact.rows.map(r => [
+                r.unidadeNome,
+                ...compact.columns.map(c => fmtMetric((r.cells[c.codigo] || {}).value || 0)),
+                fmtMetric(r.total)
+            ]);
+            doc.autoTable({
+                startY: matStartY + 4,
+                margin: { left: margin, right: margin },
+                head: [matHead],
+                body: matBody,
+                styles: { fontSize: 7, cellPadding: 1.8 },
+                headStyles: { fillColor: [21, 101, 192], textColor: 255 }
+            });
+        }
+
+        // Página 3: Comparativo Temporal
+        const temp = snapshot.temporal || {};
+        if (temp.hasDetailedLines && (temp.competencias || []).length >= 2) {
+            doc.addPage();
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(11);
+            doc.setTextColor(10, 75, 140);
+            doc.text(`3. Comparativo Temporal (${temp.compBase} → ${temp.compComparada})`, margin, 16);
+
+            const tempRows = (temp.porUnidade || []).map(u => [
+                u.nome,
+                fmtMetric(u.valBase),
+                fmtMetric(u.valComparada),
+                formatDeltaText(u)
+            ]);
+            doc.autoTable({
+                startY: 20,
+                margin: { left: margin, right: margin },
+                head: [['Unidade de Saúde', temp.compBase, temp.compComparada, 'Variação']],
+                body: tempRows,
+                styles: { fontSize: 7.5, cellPadding: 2 },
+                headStyles: { fillColor: [0, 121, 107], textColor: 255 }
+            });
+
+            const imgTemp = captureCanvasImage('chartCompTemporal');
+            const chartY = (doc.lastAutoTable ? doc.lastAutoTable.finalY : 90) + 6;
+            if (imgTemp && chartY < pageH - 45) {
+                doc.addImage(imgTemp, 'PNG', margin, chartY, pageW - margin * 2, pageH - chartY - 14);
+            }
+        }
+
+        const totalPages = doc.getNumberOfPages();
+        for (let p = 1; p <= totalPages; p++) {
+            doc.setPage(p);
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(7.5);
+            doc.setTextColor(100, 116, 139);
+            doc.text(`ARGOS — Visão Gerencial Secretaria de Saúde | Página ${p} de ${totalPages}`, margin, pageH - 6);
+        }
+
+        const munSlug = String(dataRef.municipio || 'MUNICIPIO').replace(/[^a-zA-Z0-9]+/g, '_');
+        doc.save(`ARGOS_Comparativos_${munSlug}.pdf`);
+        if (typeof root.showToast === 'function') root.showToast('PDF Executivo exportado com sucesso!', 'success');
+    }
+
+    function styleExcelHeaderRow(row) {
+        if (!row) return;
+        row.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 10 };
+        row.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0A4B8C' } };
+    }
+
+    async function exportExcel() {
+        if (!root.ExcelJS || !root.ExcelJS.Workbook) {
+            if (typeof root.showToast === 'function') root.showToast('Biblioteca ExcelJS não carregada.', 'error');
+            return;
+        }
+        if (!state.lastSnapshot) render(state.lastData);
+        const snapshot = state.lastSnapshot;
+        if (!snapshot) return;
+
+        const wb = new root.ExcelJS.Workbook();
+        const dataRef = state.lastData || {};
+        const t = snapshot.comparativoUnidades.totais || {};
+        const ins = snapshot.insights || {};
+
+        // Aba 1: Resumo Executivo
+        const ws1 = wb.addWorksheet('Resumo_Executivo', { views: [{ state: 'frozen', ySplit: 1 }] });
+        styleExcelHeaderRow(ws1.addRow(['Indicador Gerencial', 'Valor / Descrição']));
+        ws1.addRow(['Município / UF', `${dataRef.municipio || '—'} - ${dataRef.uf || ''}`]);
+        ws1.addRow(['Métrica em Foco', metricLabel()]);
+        ws1.addRow(['Unidades Comparadas', (snapshot.comparativoUnidades.unidades || []).length]);
+        ws1.addRow(['Valor Apresentado', t.valApresentado || 0]);
+        ws1.addRow(['Valor Aprovado', t.valAprovado || 0]);
+        ws1.addRow(['Valor Glosado', t.valGlosado || 0]);
+        ws1.addRow(['% Aprovação Financeira', (t.pctAprovacaoVal || 0) / 100]);
+        if (ins.liderFaturamento) ws1.addRow(['Líder em Faturamento', `${ins.liderFaturamento.nome} (${fmtMoeda(ins.liderFaturamento.valAprovado)})`]);
+        if (ins.subgrupoLider) ws1.addRow(['Subgrupo/Grupo Líder', `${ins.subgrupoLider.codigo} — ${ins.subgrupoLider.nome}`]);
+        if (ins.maiorGlosa) ws1.addRow(['Maior Glosa', `${ins.maiorGlosa.nome} (${fmtMoeda(ins.maiorGlosa.valGlosado)})`]);
+        ws1.columns = [{ width: 32 }, { width: 52 }];
+
+        // Aba 2: Comparativo Unidades
+        const ws2 = wb.addWorksheet('Comparativo_Unidades', { views: [{ state: 'frozen', ySplit: 1 }] });
+        styleExcelHeaderRow(ws2.addRow([
+            'Rank', 'CNES', 'Unidade de Saúde', 'Qtd. Apresentada', 'Qtd. Aprovada',
+            'Qtd. Glosada', 'Valor Apresentado (R$)', 'Valor Aprovado (R$)', 'Valor Glosado (R$)',
+            '% Aprovação', '% Participação', 'Ticket Médio (R$)'
+        ]));
+        (snapshot.comparativoUnidades.unidades || []).forEach(u => {
+            const row = ws2.addRow([
+                u.rank, u.cnes, u.nome, u.qtdApresentada, u.qtdAprovada,
+                u.qtdGlosada, u.valApresentado, u.valAprovado, u.valGlosado,
+                u.pctAprovacaoVal / 100, u.pctParticipacao / 100, u.ticketMedio
+            ]);
+            row.eachCell((cell, col) => {
+                if ([7, 8, 9, 12].includes(col)) cell.numFmt = 'R$ #,##0.00';
+                if ([10, 11].includes(col)) cell.numFmt = '0.00%';
+            });
+        });
+        ws2.columns = [
+            { width: 8 }, { width: 12 }, { width: 38 }, { width: 16 }, { width: 16 },
+            { width: 14 }, { width: 20 }, { width: 20 }, { width: 18 },
+            { width: 14 }, { width: 14 }, { width: 18 }
+        ];
+
+        // Aba 3: Matriz Completa Unidade x Subgrupo (100% dos subgrupos sem truncamento)
+        const ws3 = wb.addWorksheet('Matriz_Unidade_Subgrupo', { views: [{ state: 'frozen', xSplit: 1, ySplit: 1 }] });
+        const mat = snapshot.matriz || { columns: [], rows: [] };
+        const cols = mat.columns || [];
+        styleExcelHeaderRow(ws3.addRow([
+            'Unidade de Saúde',
+            ...cols.map(c => `${c.codigo} - ${c.nome}`),
+            'Total Unidade'
+        ]));
+        (mat.rows || []).forEach(r => {
+            const vals = cols.map(c => (r.cells[c.codigo] || {}).value || 0);
+            const row = ws3.addRow([r.unidadeNome, ...vals, r.total]);
+            if (!isQtyMetric(state.metric) && !isPctMetric(state.metric)) {
+                row.eachCell((cell, col) => { if (col > 1) cell.numFmt = 'R$ #,##0.00'; });
+            }
+        });
+        ws3.columns = [{ width: 36 }, ...cols.map(() => ({ width: 22 })), { width: 18 }];
+
+        // Aba 4: Comparativo Temporal
+        const ws4 = wb.addWorksheet('Comparativo_Temporal', { views: [{ state: 'frozen', ySplit: 1 }] });
+        const temp = snapshot.temporal || {};
+        const cBase = temp.compBase || 'Base (A)';
+        const cComp = temp.compComparada || 'Comparada (B)';
+        styleExcelHeaderRow(ws4.addRow(['Tipo', 'Código / CNES', 'Descrição', cBase, cComp, 'Delta Absoluto', 'Delta %']));
+        (temp.porUnidade || []).forEach(u => {
+            const row = ws4.addRow(['Unidade', u.cnes || u.id, u.nome, u.valBase, u.valComparada, u.deltaAbs, u.deltaPct !== null ? u.deltaPct / 100 : 'Novo']);
+            row.eachCell((cell, col) => {
+                if ([4, 5, 6].includes(col) && !isQtyMetric(state.metric)) cell.numFmt = 'R$ #,##0.00';
+                if (col === 7 && typeof cell.value === 'number') cell.numFmt = '0.00%';
+            });
+        });
+        (temp.porSubgrupo || []).forEach(s => {
+            const row = ws4.addRow([state.nivel === 'grupo' ? 'Grupo' : 'Subgrupo', s.codigo, s.nome, s.valBase, s.valComparada, s.deltaAbs, s.deltaPct !== null ? s.deltaPct / 100 : 'Novo']);
+            row.eachCell((cell, col) => {
+                if ([4, 5, 6].includes(col) && !isQtyMetric(state.metric)) cell.numFmt = 'R$ #,##0.00';
+                if (col === 7 && typeof cell.value === 'number') cell.numFmt = '0.00%';
+            });
+        });
+        ws4.columns = [{ width: 12 }, { width: 14 }, { width: 38 }, { width: 18 }, { width: 18 }, { width: 18 }, { width: 14 }];
+
+        const buffer = await wb.xlsx.writeBuffer();
+        const blob = new root.Blob([buffer], {
+            type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        });
+        const url = root.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const munSlug = String(dataRef.municipio || 'MUNICIPIO').replace(/[^a-zA-Z0-9]+/g, '_');
+        a.href = url;
+        a.download = `ARGOS_Comparativos_${munSlug}.xlsx`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        root.URL.revokeObjectURL(url);
+        if (typeof root.showToast === 'function') root.showToast('Planilha Excel exportada com sucesso!', 'success');
+    }
+
     const api = {
         init,
         render,
@@ -808,6 +1130,8 @@
         closePresentationMode,
         nextSlide,
         prevSlide,
+        exportPDF,
+        exportExcel,
         getState: () => ({ ...state })
     };
 

@@ -396,3 +396,117 @@ test('ComparativosModule renderiza KPIs, matriz, fallback e controla Modo Aprese
     assert.equal(elMap.get('comparativosPresentationOverlay').classList.contains('hidden'), true);
 });
 
+test('ComparativosModule.exportPDF e exportExcel geram relatorio paisagem e pasta Excel com 4 abas completas', async () => {
+    const { mod, sandbox } = loadComparativosModule();
+    const pdfCalls = { headers: 0, tables: [], images: [], saved: [] };
+    const worksheets = [];
+    const downloads = [];
+
+    class MockJsPDF {
+        constructor(orientation, unit, format) {
+            this.orientation = orientation;
+            this.unit = unit;
+            this.format = format;
+            this.internal = { pageSize: { getWidth: () => 297, getHeight: () => 210 } };
+            this.pages = 1;
+        }
+        setFont() {}
+        setFontSize() {}
+        setTextColor() {}
+        setFillColor() {}
+        setDrawColor() {}
+        roundedRect() {}
+        text() {}
+        addPage() { this.pages += 1; }
+        addImage(src, fmt, x, y, w, h) { pdfCalls.images.push({ src, fmt, x, y, w, h }); }
+        autoTable(opts) { pdfCalls.tables.push(opts); this.lastAutoTable = { finalY: (opts.startY || 40) + 30 }; }
+        getNumberOfPages() { return this.pages; }
+        setPage() {}
+        save(name) { pdfCalls.saved.push(name); }
+    }
+
+    class MockWorksheet {
+        constructor(name) {
+            this.name = name;
+            this.columns = [];
+            this.rows = [];
+        }
+        addRow(r) {
+            const rowObj = {
+                values: r,
+                font: null,
+                fill: null,
+                eachCell(cb) {
+                    (Array.isArray(r) ? r : Object.values(r)).forEach((v, idx) => cb({ value: v, numFmt: '', alignment: {}, border: {}, font: {}, fill: {} }, idx + 1));
+                }
+            };
+            this.rows.push(rowObj);
+            return rowObj;
+        }
+        getRow(idx) {
+            return this.rows[idx - 1] || this.addRow([]);
+        }
+        mergeCells() {}
+    }
+
+    sandbox.jspdf = { jsPDF: MockJsPDF };
+    sandbox.PDFExport = {
+        async drawUnifiedHeader(doc, d, title) {
+            pdfCalls.headers += 1;
+            return { headerBottomY: 36 };
+        }
+    };
+    sandbox.getActiveExportFilters = () => ({ filtersArr: [], filterTextArr: [] });
+    sandbox.ExcelJS = {
+        Workbook: class MockWorkbook {
+            addWorksheet(name) {
+                const ws = new MockWorksheet(name);
+                worksheets.push(ws);
+                return ws;
+            }
+            get xlsx() {
+                return { writeBuffer: async () => new Uint8Array([1, 2, 3]).buffer };
+            }
+        }
+    };
+    sandbox.Blob = class MockBlob { constructor(parts, opts) { this.parts = parts; this.type = opts && opts.type; } };
+    sandbox.URL = { createObjectURL: () => 'blob:mock', revokeObjectURL() {} };
+    sandbox.document.createElement = (tag) => {
+        if (tag === 'a') {
+            return {
+                href: '',
+                download: '',
+                click() { downloads.push(this.download); }
+            };
+        }
+        return makeMockEl(tag);
+    };
+    sandbox.document.body = { appendChild() {}, removeChild() {} };
+
+    mod.init();
+    mod.render(SAMPLE_DATA_MULTI_CMP);
+
+    assert.equal(typeof mod.exportPDF, 'function');
+    assert.equal(typeof mod.exportExcel, 'function');
+
+    await mod.exportPDF();
+    assert.equal(pdfCalls.headers >= 1, true);
+    assert.equal(pdfCalls.images.length >= 2, true);
+    assert.equal(pdfCalls.tables.length >= 3, true);
+    assert.equal(pdfCalls.saved.length, 1);
+
+    await mod.exportExcel();
+    assert.deepEqual(
+        worksheets.map(w => w.name),
+        ['Resumo_Executivo', 'Comparativo_Unidades', 'Matriz_Unidade_Subgrupo', 'Comparativo_Temporal']
+    );
+    const matrizWs = worksheets.find(w => w.name === 'Matriz_Unidade_Subgrupo');
+    // Cabecalho da matriz deve conter todos os 3 subgrupos (0301, 0202, 0205) sem truncamento
+    const headerRowStr = JSON.stringify(matrizWs.rows[0].values);
+    assert.match(headerRowStr, /0301/);
+    assert.match(headerRowStr, /0202/);
+    assert.match(headerRowStr, /0205/);
+    assert.equal(downloads.length, 1);
+    assert.match(downloads[0], /\.xlsx$/);
+});
+
