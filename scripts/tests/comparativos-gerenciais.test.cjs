@@ -251,6 +251,10 @@ test('index.html e app.js integram a secao Comparativos Gerenciais e seus contai
     );
     assert.match(html, /data-section="comparativos"/);
     assert.match(html, /id="section-comparativos"/);
+    assert.doesNotMatch(html, /class="comp-toolbar"/);
+    assert.doesNotMatch(html, /id="compUnitsManualPanel"/);
+    assert.doesNotMatch(html, /id="compKpiGrid"/);
+    assert.doesNotMatch(html, /id="compInsightsStrip"/);
     assert.doesNotMatch(html, /id="chartCompUnidadesBar"/);
     assert.doesNotMatch(html, /id="chartCompEficienciaScatter"/);
     assert.doesNotMatch(html, /id="chartCompSubgrupoStacked"/);
@@ -264,10 +268,10 @@ test('index.html e app.js integram a secao Comparativos Gerenciais e seus contai
     assert.match(html, /js\/comparativos-module\.js/);
     assert.match(appSource, /ComparativosModule/);
 
-    const insightsIdx = html.indexOf('id="compInsightsStrip"');
+    const fallbackIdx = html.indexOf('id="compFallbackBanner"');
     const temporalIdx = html.indexOf('id="compTemporalTableContainer"');
     const matrizIdx = html.indexOf('id="compMatrizContainer"');
-    assert.equal(insightsIdx > -1 && temporalIdx > insightsIdx && matrizIdx > temporalIdx, true, 'Variação Temporal deve ficar logo abaixo de KPIs/Insights e antes da Matriz');
+    assert.equal(fallbackIdx > -1 && temporalIdx > fallbackIdx && matrizIdx > temporalIdx, true, 'Variação Temporal deve ser o primeiro bloco apos o banner e antes da Matriz');
 
     const presMatches = html.match(/id="comparativosPresentationOverlay"/g) || [];
     const drillMatches = html.match(/id="modalComparativoDrilldown"/g) || [];
@@ -312,12 +316,8 @@ function loadComparativosModule() {
     const engineSrc = fs.readFileSync(enginePath, 'utf8');
     const modSrc = fs.readFileSync(modulePath, 'utf8');
     const ids = [
-        'compMetricaSelect', 'compNivelSigtapSelect', 'compUnitsPresetSelect', 'compSubgrupoFilterSelect',
-        'compCompetenciaBase', 'compCompetenciaComparada', 'compTopLimitSelect', 'compUnitsManualPanel',
-        'compUnitsManualList', 'btnCompSelectAllUnits', 'btnCompClearUnits', 'compFallbackBanner',
-        'compKpiUnidades', 'compKpiSubgrupos', 'compKpiValAprovado', 'compKpiQtdAprovada',
-        'compKpiValGlosado', 'compKpiPctAprovacao', 'compKpiDeltaTemporal', 'compKpiDeltaPeriodo',
-        'compInsightsStrip', 'btnCompMatrixVal', 'btnCompMatrixPct', 'compMatrizContainer', 'compTemporalTableContainer',
+        'compFallbackBanner',
+        'btnCompMatrixVal', 'btnCompMatrixPct', 'compMatrizContainer', 'compTemporalTableContainer',
         'compTemporalTabUnidade', 'compTemporalTabSubgrupo', 'compTemporalTabProcedimento', 'compTemporalTabCbo',
         'compTemporalGranularity', 'compTemporalPeriodsChips', 'compTemporalDisplayMode',
         'compTemporalCompareMode', 'compTemporalSearch', 'compTemporalSort', 'btnCompTemporalZerados',
@@ -328,11 +328,6 @@ function loadComparativosModule() {
         'btnCompPresNext', 'btnCompPresClose', 'compPresDots', 'compPresChartCanvas'
     ];
     const elMap = new Map(ids.map(id => [id, makeMockEl(id)]));
-    elMap.get('compMetricaSelect').value = 'valAprovado';
-    elMap.get('compNivelSigtapSelect').value = 'subgrupo';
-    elMap.get('compUnitsPresetSelect').value = 'all';
-    elMap.get('compSubgrupoFilterSelect').value = 'all';
-    elMap.get('compTopLimitSelect').value = '8';
     elMap.get('comparativosPresentationOverlay').classList.add('hidden');
     elMap.get('compFallbackBanner').classList.add('hidden');
 
@@ -383,12 +378,11 @@ function loadComparativosModule() {
     return { mod: sandbox.ComparativosModule, elMap, chartInstances, sandbox };
 }
 
-test('ComparativosModule renderiza KPIs, matriz, fallback e controla Modo Apresentacao (slides 1..5)', () => {
+test('ComparativosModule renderiza matriz, fallback e controla Modo Apresentacao (slides 1..5)', () => {
     const { mod, elMap } = loadComparativosModule();
     mod.init();
     mod.render(SAMPLE_DATA_MULTI_CMP);
 
-    assert.equal(elMap.get('compKpiUnidades').textContent, '2');
     assert.equal(elMap.get('compFallbackBanner').classList.contains('hidden'), true);
     assert.match(elMap.get('compMatrizContainer').innerHTML, /HOSPITAL MUNICIPAL/);
     assert.match(elMap.get('compMatrizContainer').innerHTML, /0301/);

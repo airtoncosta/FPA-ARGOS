@@ -1201,81 +1201,6 @@
                 </div>
             </div>
 
-            <!-- Barra de Controles da Sala de Situação -->
-            <div class="comp-toolbar">
-                <div class="comp-control-group">
-                    <label for="compMetricaSelect"><i class="fas fa-sliders-h"></i> Métrica em Foco</label>
-                    <select id="compMetricaSelect" class="comp-select">
-                        <option value="valAprovado" selected>Valor Aprovado (R$)</option>
-                        <option value="valApresentado">Valor Apresentado (R$)</option>
-                        <option value="valGlosado">Valor Glosado (R$)</option>
-                        <option value="qtdAprovada">Quantidade Aprovada</option>
-                        <option value="pctAprovacaoVal">% Aprovação Financeira</option>
-                    </select>
-                </div>
-
-                <div class="comp-control-group">
-                    <label for="compNivelSigtapSelect"><i class="fas fa-sitemap"></i> Nível SIGTAP</label>
-                    <select id="compNivelSigtapSelect" class="comp-select">
-                        <option value="subgrupo" selected>Subgrupos (4 dígitos)</option>
-                        <option value="grupo">Grupos (2 dígitos)</option>
-                    </select>
-                </div>
-
-                <div class="comp-control-group">
-                    <label for="compUnitsPresetSelect"><i class="fas fa-hospital-alt"></i> Unidades em Confronto</label>
-                    <select id="compUnitsPresetSelect" class="comp-select">
-                        <option value="all" selected>Todas as Unidades Filtradas</option>
-                        <option value="top5">Top 5 por Métrica</option>
-                        <option value="top10">Top 10 por Métrica</option>
-                        <option value="custom">Seleção Manual...</option>
-                    </select>
-                </div>
-
-                <div class="comp-control-group">
-                    <label for="compSubgrupoFilterSelect"><i class="fas fa-layer-group"></i> Foco Subgrupo / Grupo</label>
-                    <select id="compSubgrupoFilterSelect" class="comp-select">
-                        <option value="all" selected>Todos do Recorte</option>
-                    </select>
-                </div>
-
-                <div class="comp-control-group">
-                    <label for="compCompetenciaBase"><i class="fas fa-calendar-minus"></i> Competência A (Base)</label>
-                    <select id="compCompetenciaBase" class="comp-select">
-                        <option value="">Automática</option>
-                    </select>
-                </div>
-
-                <div class="comp-control-group">
-                    <label for="compCompetenciaComparada"><i class="fas fa-calendar-check"></i> Competência B (Comparada)</label>
-                    <select id="compCompetenciaComparada" class="comp-select">
-                        <option value="">Automática</option>
-                    </select>
-                </div>
-
-                <div class="comp-control-group comp-control-sm">
-                    <label for="compTopLimitSelect"><i class="fas fa-th-list"></i> Top Matriz</label>
-                    <select id="compTopLimitSelect" class="comp-select">
-                        <option value="6">Top 6 + Outros</option>
-                        <option value="8" selected>Top 8 + Outros</option>
-                        <option value="12">Top 12 + Outros</option>
-                        <option value="all">Todos</option>
-                    </select>
-                </div>
-            </div>
-
-            <!-- Painel expansível para seleção manual de Unidades -->
-            <div id="compUnitsManualPanel" class="comp-manual-units hidden">
-                <div class="comp-manual-units-header">
-                    <span><i class="fas fa-check-square"></i> Selecione as unidades que deseja confrontar lado a lado:</span>
-                    <div class="comp-manual-units-actions">
-                        <button type="button" id="btnCompSelectAllUnits" class="btn-text-action">Selecionar todas</button>
-                        <button type="button" id="btnCompClearUnits" class="btn-text-action">Limpar</button>
-                    </div>
-                </div>
-                <div id="compUnitsManualList" class="comp-manual-units-grid"></div>
-            </div>
-
             <!-- Alerta de Fallback (quando dataset legado não possui linhas detalhadas) -->
             <div id="compFallbackBanner" class="comp-fallback-banner hidden">
                 <i class="fas fa-info-circle"></i>
@@ -1284,43 +1209,8 @@
                 </div>
             </div>
 
-            <!-- KPIs Executivos do Recorte -->
-            <div class="kpi-grid kpi-grid-4" id="compKpiGrid">
-                <div class="kpi-card kpi-blue">
-                    <div class="kpi-body">
-                        <div class="kpi-label">Unidades em Comparação</div>
-                        <div class="kpi-value" id="compKpiUnidades">—</div>
-                        <div class="kpi-sub" id="compKpiSubgrupos">—</div>
-                    </div>
-                </div>
-                <div class="kpi-card kpi-green">
-                    <div class="kpi-body">
-                        <div class="kpi-label">Valor Aprovado (Recorte)</div>
-                        <div class="kpi-value" id="compKpiValAprovado">—</div>
-                        <div class="kpi-sub" id="compKpiQtdAprovada">—</div>
-                    </div>
-                </div>
-                <div class="kpi-card kpi-red">
-                    <div class="kpi-body">
-                        <div class="kpi-label">Glosa Financeira</div>
-                        <div class="kpi-value" id="compKpiValGlosado">—</div>
-                        <div class="kpi-sub" id="compKpiPctAprovacao">—</div>
-                    </div>
-                </div>
-                <div class="kpi-card kpi-teal">
-                    <div class="kpi-body">
-                        <div class="kpi-label">Variação Temporal (A → B)</div>
-                        <div class="kpi-value" id="compKpiDeltaTemporal">—</div>
-                        <div class="kpi-sub" id="compKpiDeltaPeriodo">—</div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Faixa de Insights Automáticos -->
-            <div class="comp-insights-strip" id="compInsightsStrip"></div>
-
             <!-- Variação Temporal em Largura Total -->
-            <div class="table-container comp-temporal-card" style="margin-top: 1.25rem;">
+            <div class="table-container comp-temporal-card" style="margin-top: 0.5rem;">
                 <div class="table-header-bar comp-temporal-header">
                     <div class="comp-temporal-title-wrap">
                         <span id="compTemporalHeaderTitle"><i class="fas fa-exchange-alt"></i> Variação Temporal</span>
@@ -3817,7 +3707,7 @@
     <script src="js/download-sistema-module.js"></script>
     <script src="js/radar-blog.js"></script>
     <script src="js/comparativos-engine.js?v=20261203c"></script>
-    <script src="js/comparativos-module.js?v=20261203f"></script>
+    <script src="js/comparativos-module.js?v=20261203g"></script>
 
     <!-- Script Principal da Aplicação -->
     <script src="js/app.js?v=20261203k"></script>

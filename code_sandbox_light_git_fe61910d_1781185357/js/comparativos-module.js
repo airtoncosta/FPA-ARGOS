@@ -322,41 +322,7 @@
         }
     }
 
-    function renderKpisAndInsights(snapshot) {
-        const compUnits = snapshot.comparativoUnidades;
-        const t = compUnits.totais || {};
-        const cols = (snapshot.matriz && snapshot.matriz.columns) || [];
-        const temp = snapshot.temporal || {};
-        const ins = snapshot.insights || {};
-
-        const setEl = (id, text) => {
-            const el = $(id);
-            if (el) el.textContent = text;
-        };
-
-        setEl('compKpiUnidades', fmtNum((compUnits.unidades || []).length));
-        setEl('compKpiSubgrupos', `${cols.length} ${state.nivel === 'grupo' ? 'grupos' : 'subgrupos'} ativos`);
-        setEl('compKpiValAprovado', fmtMoeda(t.valAprovado));
-        setEl('compKpiQtdAprovada', `${fmtNum(t.qtdAprovada)} procedimentos aprovados`);
-        setEl('compKpiValGlosado', fmtMoeda(t.valGlosado));
-        setEl('compKpiPctAprovacao', `${fmtPct(t.pctAprovacaoVal)} de aprovação financeira`);
-
-        const totalBase = (temp.porUnidade || []).reduce((s, u) => s + (u.valBase || 0), 0);
-        const totalComp = (temp.porUnidade || []).reduce((s, u) => s + (u.valComparada || 0), 0);
-        const deltaTotalAbs = totalComp - totalBase;
-        const deltaTotalPct = totalBase > 0 ? ((deltaTotalAbs / totalBase) * 100) : null;
-        const deltaText = deltaTotalPct !== null
-            ? `${deltaTotalAbs >= 0 ? '+' : ''}${deltaTotalPct.toFixed(1).replace('.', ',')}%`
-            : fmtMetric(deltaTotalAbs);
-
-        setEl('compKpiDeltaTemporal', temp.competencias && temp.competencias.length >= 2 ? deltaText : '—');
-        setEl('compKpiDeltaPeriodo', temp.compBase && temp.compComparada
-            ? `${temp.compBase} → ${temp.compComparada}`
-            : 'Importe ≥ 2 competências');
-
-        const strip = $('compInsightsStrip');
-        if (!strip) return;
-
+    function buildInsightCardsHtml(ins = {}) {
         const cards = [];
         if (ins.liderFaturamento) {
             cards.push({
@@ -401,13 +367,19 @@
             });
         }
 
-        strip.innerHTML = cards.map(c => `
+        return cards.map(c => `
             <div class="comp-insight-card ${c.cls}">
                 <div class="comp-insight-tag">${escapeHtml(c.tag)}</div>
                 <div class="comp-insight-title" title="${escapeHtml(c.title)}">${escapeHtml(c.title)}</div>
                 <div class="comp-insight-meta">${escapeHtml(c.meta)}</div>
             </div>
         `).join('');
+    }
+
+    function renderKpisAndInsights(snapshot) {
+        const strip = $('compInsightsStrip');
+        if (!strip) return;
+        strip.innerHTML = buildInsightCardsHtml((snapshot && snapshot.insights) || {});
     }
 
     function createChart(canvasId, config, trackInPres = false) {
@@ -982,7 +954,6 @@
         destroyPresCharts();
 
         if (slideIdx === 0) {
-            const strip = $('compInsightsStrip');
             const t = snapshot.comparativoUnidades.totais || {};
             body.innerHTML = `
                 <div class="kpi-grid kpi-grid-4">
@@ -991,7 +962,7 @@
                     <div class="kpi-card kpi-red"><div class="kpi-body"><div class="kpi-label">Valor Glosado</div><div class="kpi-value">${escapeHtml(fmtMoeda(t.valGlosado))}</div></div></div>
                     <div class="kpi-card kpi-teal"><div class="kpi-body"><div class="kpi-label">% Aprovação</div><div class="kpi-value">${escapeHtml(fmtPct(t.pctAprovacaoVal))}</div></div></div>
                 </div>
-                <div class="comp-insights-strip">${strip ? strip.innerHTML : ''}</div>
+                <div class="comp-insights-strip">${buildInsightCardsHtml(snapshot.insights || {})}</div>
             `;
             return;
         }
