@@ -244,3 +244,22 @@ test('ComparativosEngine.buildComparativoTemporal e buildInsightsGerenciais calc
     assert.equal(insights.subgrupoLider.codigo, '0301');
 });
 
+test('index.html e app.js integram a secao Comparativos Gerenciais e seus containers', () => {
+    const html = fs.readFileSync(
+        path.join(__dirname, '../../code_sandbox_light_git_fe61910d_1781185357/index.html'),
+        'utf8'
+    );
+    assert.match(html, /data-section="comparativos"/);
+    assert.match(html, /id="section-comparativos"/);
+    assert.match(html, /id="chartCompUnidadesBar"/);
+    assert.match(html, /id="chartCompEficienciaScatter"/);
+    assert.match(html, /id="chartCompSubgrupoStacked"/);
+    assert.match(html, /id="chartCompTemporal"/);
+    assert.match(html, /id="compMatrizContainer"/);
+    assert.match(html, /id="modalComparativoDrilldown"/);
+    assert.match(html, /id="comparativosPresentationOverlay"/);
+    assert.match(html, /js\/comparativos-engine\.js/);
+    assert.match(html, /js\/comparativos-module\.js/);
+    assert.match(appSource, /ComparativosModule/);
+});
+

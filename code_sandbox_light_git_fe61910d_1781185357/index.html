@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ARGOS - Monitoramento Inteligente. Gestão Eficiente</title>
     <link rel="icon" type="image/png" href="img/favicon.png">
-    <link rel="stylesheet" href="css/style.css?v=20261203i">
+    <link rel="stylesheet" href="css/style.css?v=20261203j">
     <link rel="stylesheet" href="css/fns-module.css">
     <link rel="stylesheet" href="css/boletim-executivo.css">
     <link rel="stylesheet" href="css/cnes-module.css?v=20260918_escopo_efetivos">
@@ -209,6 +209,48 @@
                 </section>
             </main>
 
+    <!-- ===== MODAL DRILL-DOWN MATRIZ COMPARATIVA ===== -->
+    <div id="modalComparativoDrilldown" class="modal-overlay hidden">
+        <div class="modal-box" style="max-width: 820px; width: 94%;">
+            <div class="modal-header" style="background: linear-gradient(135deg, #0A4B8C, #1565C0); color: #fff; display: flex; justify-content: space-between; align-items: center; padding: 1rem 1.4rem; border-radius: 1rem 1rem 0 0;">
+                <div>
+                    <h3 id="compDrilldownTitle" style="margin: 0; font-size: 1.08rem; color: #fff;">Detalhamento da Célula</h3>
+                    <span id="compDrilldownSubtitle" style="font-size: 0.78rem; color: rgba(255,255,255,0.85);">—</span>
+                </div>
+                <button type="button" class="modal-close" id="btnCloseCompDrilldown" style="background: rgba(255,255,255,0.16); border: none; color: #fff; width: 32px; height: 32px; border-radius: 8px; cursor: pointer;">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div class="modal-body" id="compDrilldownBody" style="max-height: 68vh; overflow-y: auto; padding: 1.25rem;"></div>
+        </div>
+    </div>
+
+    <!-- ===== OVERLAY MODO APRESENTAÇÃO (SECRETARIA DE SAÚDE) ===== -->
+    <div id="comparativosPresentationOverlay" class="comp-presentation-overlay hidden" role="dialog" aria-modal="true" aria-label="Modo Apresentação Comparativos Gerenciais">
+        <div class="comp-pres-header">
+            <div class="comp-pres-brand">
+                <i class="fas fa-chart-pie"></i>
+                <div>
+                    <strong id="compPresHeaderTitle">Sala de Situação — Secretaria Municipal de Saúde</strong>
+                    <span id="compPresHeaderMeta">—</span>
+                </div>
+            </div>
+            <div class="comp-pres-nav">
+                <button type="button" id="btnCompPresPrev" class="comp-pres-btn" title="Slide Anterior (←)"><i class="fas fa-chevron-left"></i> Anterior</button>
+                <span id="compPresSlideCounter" class="comp-pres-counter">1 / 5</span>
+                <button type="button" id="btnCompPresNext" class="comp-pres-btn" title="Próximo Slide (→)">Próximo <i class="fas fa-chevron-right"></i></button>
+                <button type="button" id="btnCompPresClose" class="comp-pres-btn comp-pres-close" title="Sair da Apresentação (Esc)"><i class="fas fa-times"></i> Sair</button>
+            </div>
+        </div>
+        <div class="comp-pres-stage">
+            <div class="comp-pres-slide-head">
+                <h3 id="compPresSlideTitle">—</h3>
+                <div id="compPresDots" class="comp-pres-dots"></div>
+            </div>
+            <div id="compPresBody" class="comp-pres-body"></div>
+        </div>
+    </div>
+
             <!-- Créditos posicionados na base da íris (entre o anel interno e a borda da íris) -->
             <p class="credits eye-iris-credits">Feito com <span class="heart-pulse" aria-hidden="true">♥</span> por Airton Costa</p>
 
@@ -297,6 +339,9 @@
             </li>
             <li class="nav-item" data-section="producao-ambulatorial">
                 <i class="fas fa-tachometer-alt"></i><span>Produção Ambulatorial</span>
+            </li>
+            <li class="nav-item" data-section="comparativos">
+                <i class="fas fa-columns"></i><span>Comparativos Gerenciais</span>
             </li>
             <li class="nav-item" data-section="faturamento">
                 <i class="fas fa-dollar-sign"></i><span>Faturamento</span>
@@ -1175,6 +1220,206 @@
             </div>
 
                 </div>
+            </div>
+        </section>
+
+        <!-- ======================== SEÇÃO COMPARATIVOS GERENCIAIS ======================== -->
+        <section id="section-comparativos" class="content-section">
+            <div class="section-header comp-section-header">
+                <div>
+                    <h2><i class="fas fa-columns"></i> Comparativos Gerenciais — Sala de Situação</h2>
+                    <div class="section-badge">Visão comparativa entre Unidades, Valores, Subgrupos SIGTAP e Evolução Temporal para Secretaria de Saúde</div>
+                </div>
+                <div class="comp-header-actions">
+                    <button type="button" class="btn-comp-action btn-comp-present" id="btnCompApresentacao" title="Abrir Modo Apresentação em Tela Cheia">
+                        <i class="fas fa-tv"></i><span>Modo Apresentação</span>
+                    </button>
+                    <button type="button" class="btn-comp-action btn-comp-pdf" id="btnCompExportPDF" title="Exportar Relatório Executivo em PDF">
+                        <i class="fas fa-file-pdf"></i><span>PDF Executivo</span>
+                    </button>
+                    <button type="button" class="btn-comp-action btn-comp-excel" id="btnCompExportExcel" title="Exportar Planilha Estruturada em Excel (.xlsx)">
+                        <i class="fas fa-file-excel"></i><span>Excel (.xlsx)</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Barra de Controles da Sala de Situação -->
+            <div class="comp-toolbar">
+                <div class="comp-control-group">
+                    <label for="compMetricaSelect"><i class="fas fa-sliders-h"></i> Métrica em Foco</label>
+                    <select id="compMetricaSelect" class="comp-select">
+                        <option value="valAprovado" selected>Valor Aprovado (R$)</option>
+                        <option value="valApresentado">Valor Apresentado (R$)</option>
+                        <option value="valGlosado">Valor Glosado (R$)</option>
+                        <option value="qtdAprovada">Quantidade Aprovada</option>
+                        <option value="pctAprovacaoVal">% Aprovação Financeira</option>
+                    </select>
+                </div>
+
+                <div class="comp-control-group">
+                    <label for="compNivelSigtapSelect"><i class="fas fa-sitemap"></i> Nível SIGTAP</label>
+                    <select id="compNivelSigtapSelect" class="comp-select">
+                        <option value="subgrupo" selected>Subgrupos (4 dígitos)</option>
+                        <option value="grupo">Grupos (2 dígitos)</option>
+                    </select>
+                </div>
+
+                <div class="comp-control-group">
+                    <label for="compUnitsPresetSelect"><i class="fas fa-hospital-alt"></i> Unidades em Confronto</label>
+                    <select id="compUnitsPresetSelect" class="comp-select">
+                        <option value="all" selected>Todas as Unidades Filtradas</option>
+                        <option value="top5">Top 5 por Métrica</option>
+                        <option value="top10">Top 10 por Métrica</option>
+                        <option value="custom">Seleção Manual...</option>
+                    </select>
+                </div>
+
+                <div class="comp-control-group">
+                    <label for="compSubgrupoFilterSelect"><i class="fas fa-layer-group"></i> Foco Subgrupo / Grupo</label>
+                    <select id="compSubgrupoFilterSelect" class="comp-select">
+                        <option value="all" selected>Todos do Recorte</option>
+                    </select>
+                </div>
+
+                <div class="comp-control-group">
+                    <label for="compCompetenciaBase"><i class="fas fa-calendar-minus"></i> Competência A (Base)</label>
+                    <select id="compCompetenciaBase" class="comp-select">
+                        <option value="">Automática</option>
+                    </select>
+                </div>
+
+                <div class="comp-control-group">
+                    <label for="compCompetenciaComparada"><i class="fas fa-calendar-check"></i> Competência B (Comparada)</label>
+                    <select id="compCompetenciaComparada" class="comp-select">
+                        <option value="">Automática</option>
+                    </select>
+                </div>
+
+                <div class="comp-control-group comp-control-sm">
+                    <label for="compTopLimitSelect"><i class="fas fa-th-list"></i> Top Matriz</label>
+                    <select id="compTopLimitSelect" class="comp-select">
+                        <option value="6">Top 6 + Outros</option>
+                        <option value="8" selected>Top 8 + Outros</option>
+                        <option value="12">Top 12 + Outros</option>
+                        <option value="all">Todos</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Painel expansível para seleção manual de Unidades -->
+            <div id="compUnitsManualPanel" class="comp-manual-units hidden">
+                <div class="comp-manual-units-header">
+                    <span><i class="fas fa-check-square"></i> Selecione as unidades que deseja confrontar lado a lado:</span>
+                    <div class="comp-manual-units-actions">
+                        <button type="button" id="btnCompSelectAllUnits" class="btn-text-action">Selecionar todas</button>
+                        <button type="button" id="btnCompClearUnits" class="btn-text-action">Limpar</button>
+                    </div>
+                </div>
+                <div id="compUnitsManualList" class="comp-manual-units-grid"></div>
+            </div>
+
+            <!-- Alerta de Fallback (quando dataset legado não possui linhas detalhadas) -->
+            <div id="compFallbackBanner" class="comp-fallback-banner hidden">
+                <i class="fas fa-info-circle"></i>
+                <div>
+                    <strong>Base agregada sem detalhamento por linha:</strong> O comparativo de Unidades e a Evolução Mensal estão disponíveis, mas o cruzamento <em>Unidade × Subgrupo SIGTAP</em> exige reimportação do arquivo TXT SIA/SUS.
+                </div>
+            </div>
+
+            <!-- KPIs Executivos do Recorte -->
+            <div class="kpi-grid kpi-grid-4" id="compKpiGrid">
+                <div class="kpi-card kpi-blue">
+                    <div class="kpi-body">
+                        <div class="kpi-label">Unidades em Comparação</div>
+                        <div class="kpi-value" id="compKpiUnidades">—</div>
+                        <div class="kpi-sub" id="compKpiSubgrupos">—</div>
+                    </div>
+                </div>
+                <div class="kpi-card kpi-green">
+                    <div class="kpi-body">
+                        <div class="kpi-label">Valor Aprovado (Recorte)</div>
+                        <div class="kpi-value" id="compKpiValAprovado">—</div>
+                        <div class="kpi-sub" id="compKpiQtdAprovada">—</div>
+                    </div>
+                </div>
+                <div class="kpi-card kpi-red">
+                    <div class="kpi-body">
+                        <div class="kpi-label">Glosa Financeira</div>
+                        <div class="kpi-value" id="compKpiValGlosado">—</div>
+                        <div class="kpi-sub" id="compKpiPctAprovacao">—</div>
+                    </div>
+                </div>
+                <div class="kpi-card kpi-teal">
+                    <div class="kpi-body">
+                        <div class="kpi-label">Variação Temporal (A → B)</div>
+                        <div class="kpi-value" id="compKpiDeltaTemporal">—</div>
+                        <div class="kpi-sub" id="compKpiDeltaPeriodo">—</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Faixa de Insights Automáticos -->
+            <div class="comp-insights-strip" id="compInsightsStrip"></div>
+
+            <!-- Gráficos Bloco 2: Confronto entre Unidades & Eficiência -->
+            <div class="charts-row comp-charts-grid-2">
+                <div class="chart-card">
+                    <div class="chart-header">
+                        <span><i class="fas fa-balance-scale"></i> Confronto de Valores entre Unidades</span>
+                    </div>
+                    <div class="comp-chart-box"><canvas id="chartCompUnidadesBar"></canvas></div>
+                </div>
+                <div class="chart-card">
+                    <div class="chart-header">
+                        <span><i class="fas fa-bullseye"></i> Volume Financeiro × % Aprovação por Unidade</span>
+                    </div>
+                    <div class="comp-chart-box"><canvas id="chartCompEficienciaScatter"></canvas></div>
+                </div>
+            </div>
+
+            <!-- Gráficos Bloco 3: Unidades x Subgrupos SIGTAP -->
+            <div class="charts-row">
+                <div class="chart-card chart-full">
+                    <div class="chart-header comp-chart-header-split">
+                        <span><i class="fas fa-layer-group"></i> Composição por Unidade × Subgrupo SIGTAP</span>
+                        <div class="comp-pill-toggle" role="group">
+                            <button type="button" id="btnCompStackedAbs" class="active">Valor / Qtd</button>
+                            <button type="button" id="btnCompStackedPct">100% Proporcional</button>
+                        </div>
+                    </div>
+                    <div class="comp-chart-box comp-chart-box-tall"><canvas id="chartCompSubgrupoStacked"></canvas></div>
+                </div>
+            </div>
+
+            <!-- Matriz Heatmap Interativa: Unidade x Subgrupo -->
+            <div class="table-container comp-matrix-wrapper">
+                <div class="table-header-bar">
+                    <span><i class="fas fa-th"></i> Matriz Comparativa — Unidade × Subgrupo SIGTAP <small style="font-weight:400;opacity:.8;">(clique em uma célula para ver procedimentos)</small></span>
+                    <div class="table-controls">
+                        <div class="comp-pill-toggle" role="group">
+                            <button type="button" id="btnCompMatrixVal" class="active">Métrica Absoluta</button>
+                            <button type="button" id="btnCompMatrixPct">% da Unidade</button>
+                        </div>
+                    </div>
+                </div>
+                <div id="compMatrizContainer" class="comp-matrix-scroll"></div>
+            </div>
+
+            <!-- Bloco 4: Comparativo Temporal (Competência A vs B + Evolução) -->
+            <div class="charts-row" style="margin-top: 1.4286rem;">
+                <div class="chart-card chart-full">
+                    <div class="chart-header">
+                        <span><i class="fas fa-chart-line"></i> Comparativo Temporal entre Competências (Base A vs Comparada B / Série Histórica)</span>
+                    </div>
+                    <div class="comp-chart-box comp-chart-box-tall"><canvas id="chartCompTemporal"></canvas></div>
+                </div>
+            </div>
+
+            <div class="table-container" style="margin-top: 1.4286rem;">
+                <div class="table-header-bar">
+                    <span><i class="fas fa-exchange-alt"></i> Variação Temporal por Unidade e por Subgrupo</span>
+                </div>
+                <div id="compTemporalTableContainer" class="comp-temporal-grid"></div>
             </div>
         </section>
 
@@ -2598,6 +2843,48 @@
 
     </main>
 
+    <!-- ===== MODAL DRILL-DOWN MATRIZ COMPARATIVA ===== -->
+    <div id="modalComparativoDrilldown" class="modal-overlay hidden">
+        <div class="modal-box" style="max-width: 820px; width: 94%;">
+            <div class="modal-header" style="background: linear-gradient(135deg, #0A4B8C, #1565C0); color: #fff; display: flex; justify-content: space-between; align-items: center; padding: 1rem 1.4rem; border-radius: 1rem 1rem 0 0;">
+                <div>
+                    <h3 id="compDrilldownTitle" style="margin: 0; font-size: 1.08rem; color: #fff;">Detalhamento da Célula</h3>
+                    <span id="compDrilldownSubtitle" style="font-size: 0.78rem; color: rgba(255,255,255,0.85);">—</span>
+                </div>
+                <button type="button" class="modal-close" id="btnCloseCompDrilldown" style="background: rgba(255,255,255,0.16); border: none; color: #fff; width: 32px; height: 32px; border-radius: 8px; cursor: pointer;">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div class="modal-body" id="compDrilldownBody" style="max-height: 68vh; overflow-y: auto; padding: 1.25rem;"></div>
+        </div>
+    </div>
+
+    <!-- ===== OVERLAY MODO APRESENTAÇÃO (SECRETARIA DE SAÚDE) ===== -->
+    <div id="comparativosPresentationOverlay" class="comp-presentation-overlay hidden" role="dialog" aria-modal="true" aria-label="Modo Apresentação Comparativos Gerenciais">
+        <div class="comp-pres-header">
+            <div class="comp-pres-brand">
+                <i class="fas fa-chart-pie"></i>
+                <div>
+                    <strong id="compPresHeaderTitle">Sala de Situação — Secretaria Municipal de Saúde</strong>
+                    <span id="compPresHeaderMeta">—</span>
+                </div>
+            </div>
+            <div class="comp-pres-nav">
+                <button type="button" id="btnCompPresPrev" class="comp-pres-btn" title="Slide Anterior (←)"><i class="fas fa-chevron-left"></i> Anterior</button>
+                <span id="compPresSlideCounter" class="comp-pres-counter">1 / 5</span>
+                <button type="button" id="btnCompPresNext" class="comp-pres-btn" title="Próximo Slide (→)">Próximo <i class="fas fa-chevron-right"></i></button>
+                <button type="button" id="btnCompPresClose" class="comp-pres-btn comp-pres-close" title="Sair da Apresentação (Esc)"><i class="fas fa-times"></i> Sair</button>
+            </div>
+        </div>
+        <div class="comp-pres-stage">
+            <div class="comp-pres-slide-head">
+                <h3 id="compPresSlideTitle">—</h3>
+                <div id="compPresDots" class="comp-pres-dots"></div>
+            </div>
+            <div id="compPresBody" class="comp-pres-body"></div>
+        </div>
+    </div>
+
     <!-- ===== MODAL DE UPLOAD DE PRODUÇÃO BPA ===== -->
     <div id="modalUploadBpa" class="modal-overlay hidden">
         <div class="modal-box bpa-modal-landscape">
@@ -3548,9 +3835,11 @@
     <script src="js/malha-fina-engine.js"></script>
     <script src="js/download-sistema-module.js"></script>
     <script src="js/radar-blog.js"></script>
+    <script src="js/comparativos-engine.js?v=20261203a"></script>
+    <script src="js/comparativos-module.js?v=20261203a"></script>
 
     <!-- Script Principal da Aplicação -->
-    <script src="js/app.js?v=20261203h"></script>
+    <script src="js/app.js?v=20261203j"></script>
 
     <!-- Script para Comportamento Mobile Premium -->
     <script>

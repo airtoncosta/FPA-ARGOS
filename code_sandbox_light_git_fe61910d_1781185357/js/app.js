@@ -652,6 +652,12 @@ function navigateTo(section) {
         if (section === 'arquivos') {
             setTimeout(() => renderArquivosManager(), 50);
         }
+        if (section === 'comparativos' && window.ComparativosModule) {
+            setTimeout(() => {
+                if (typeof window.ComparativosModule.init === 'function') window.ComparativosModule.init();
+                if (typeof window.ComparativosModule.render === 'function') window.ComparativosModule.render(d);
+            }, 50);
+        }
     }
 }
 
@@ -1361,6 +1367,10 @@ function renderAll(data) {
     renderDashboardGlosas(d);
     renderDashboardAuditoria(d);
     renderDashboardRegulacao(d);
+
+    if (window.ComparativosModule && typeof window.ComparativosModule.render === 'function') {
+        window.ComparativosModule.render(d);
+    }
 
     setTimeout(() => ChartModule.renderAll(d), 100);
 }
