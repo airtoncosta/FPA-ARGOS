@@ -778,6 +778,12 @@
         const overlay = $('comparativosPresentationOverlay');
         if (!overlay) return;
         if (!state.lastSnapshot) render(state.lastData);
+        if (!state.lastSnapshot) {
+            if (typeof root.showToast === 'function') {
+                root.showToast('Importe ou carregue dados antes de abrir o Modo Apresentação.', 'warning');
+            }
+            return;
+        }
         state.presOpen = true;
         state.presSlide = 0;
         overlay.classList.remove('hidden');

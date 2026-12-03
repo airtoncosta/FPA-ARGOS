@@ -23,6 +23,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (window.BpaModule && typeof window.BpaModule.init === 'function') {
         window.BpaModule.init();
     }
+    if (window.ComparativosModule && typeof window.ComparativosModule.init === 'function') {
+        window.ComparativosModule.init();
+    }
 
     // Carregar dados do banco de dados ou fallback para empty/demo
     try {
@@ -632,6 +635,10 @@ function navigateTo(section) {
 
     if (section === 'radar-blog' && window.RadarBlogModule && typeof window.RadarBlogModule.init === 'function') {
         setTimeout(() => window.RadarBlogModule.init(), 50);
+    }
+
+    if (section === 'comparativos' && window.ComparativosModule && typeof window.ComparativosModule.init === 'function') {
+        window.ComparativosModule.init();
     }
 
     // Re-renderizar gráficos se necessário

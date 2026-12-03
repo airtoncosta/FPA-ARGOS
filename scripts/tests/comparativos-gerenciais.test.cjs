@@ -261,6 +261,13 @@ test('index.html e app.js integram a secao Comparativos Gerenciais e seus contai
     assert.match(html, /js\/comparativos-engine\.js/);
     assert.match(html, /js\/comparativos-module\.js/);
     assert.match(appSource, /ComparativosModule/);
+    const presMatches = html.match(/id="comparativosPresentationOverlay"/g) || [];
+    const drillMatches = html.match(/id="modalComparativoDrilldown"/g) || [];
+    assert.equal(presMatches.length, 1, 'comparativosPresentationOverlay deve aparecer exatamente 1 vez no index.html');
+    assert.equal(drillMatches.length, 1, 'modalComparativoDrilldown deve aparecer exatamente 1 vez no index.html');
+    const loginBlockEnd = html.indexOf('id="login-transition"');
+    const presIdx = html.indexOf('id="comparativosPresentationOverlay"');
+    assert.equal(presIdx > loginBlockEnd, true, 'comparativosPresentationOverlay nao pode ficar dentro de #login-container');
 });
 
 const modulePath = path.join(__dirname, '../../code_sandbox_light_git_fe61910d_1781185357/js/comparativos-module.js');
