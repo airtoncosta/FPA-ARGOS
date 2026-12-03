@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ARGOS - Monitoramento Inteligente. Gestão Eficiente</title>
     <link rel="icon" type="image/png" href="img/favicon.png">
-    <link rel="stylesheet" href="css/style.css?v=20261203n">
+    <link rel="stylesheet" href="css/style.css?v=20261203o">
     <link rel="stylesheet" href="css/fns-module.css">
     <link rel="stylesheet" href="css/boletim-executivo.css">
     <link rel="stylesheet" href="css/cnes-module.css?v=20260918_escopo_efetivos">
@@ -1256,6 +1256,26 @@
                             <option value="delta_down">Maior Queda (Δ R$)</option>
                             <option value="qtd_desc">Maior Quantidade</option>
                         </select>
+                    </div>
+                    <div class="comp-control-group comp-smart-filter-group">
+                        <label id="compTemporalSmartLabel" for="compTemporalSmartTrigger">Unidades</label>
+                        <div class="ms-filter" id="compTemporalSmartFilter">
+                            <button type="button" class="ms-trigger comp-select" id="compTemporalSmartTrigger" aria-expanded="false">
+                                <span class="ms-trigger-text" id="compTemporalSmartTriggerText">Todas</span>
+                                <i class="fas fa-chevron-down ms-chevron"></i>
+                            </button>
+                            <div class="ms-dropdown hidden" id="compTemporalSmartDropdown">
+                                <div class="ms-search-box">
+                                    <i class="fas fa-search"></i>
+                                    <input type="text" id="compTemporalSmartSearch" class="ms-search-input" placeholder="Buscar opção...">
+                                </div>
+                                <div class="ms-actions">
+                                    <button type="button" id="btnCompTemporalSmartSelectVisible" class="ms-action-btn">Selecionar visíveis</button>
+                                    <button type="button" id="btnCompTemporalSmartClear" class="ms-action-btn">Limpar</button>
+                                </div>
+                                <div class="ms-options-list" id="compTemporalSmartList"></div>
+                            </div>
+                        </div>
                     </div>
                     <div class="comp-control-group">
                         <label for="compTemporalSearch">Buscar</label>
@@ -3707,7 +3727,7 @@
     <script src="js/download-sistema-module.js"></script>
     <script src="js/radar-blog.js"></script>
     <script src="js/comparativos-engine.js?v=20261203c"></script>
-    <script src="js/comparativos-module.js?v=20261203g"></script>
+    <script src="js/comparativos-module.js?v=20261203h"></script>
 
     <!-- Script Principal da Aplicação -->
     <script src="js/app.js?v=20261203k"></script>

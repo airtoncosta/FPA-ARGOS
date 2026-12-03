@@ -32,6 +32,14 @@
         temporalSearch: '',
         temporalSort: 'total_desc',
         temporalZeradosOnly: false,
+        temporalSelectedItems: {
+            unidade: [],
+            subgrupo: [],
+            procedimento: [],
+            cbo: []
+        },
+        temporalSmartSearch: '',
+        temporalSmartOptions: [],
         lastTemporalMulti: null,
         lastData: null,
         lastSnapshot: null,
@@ -244,6 +252,50 @@
             $('btnCompTemporalZerados')?.classList.toggle('active', state.temporalZeradosOnly);
             renderTemporalMultiBlock(state.lastData);
         });
+
+        bindControl('compTemporalSmartTrigger', 'click', (e) => {
+            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+            const dd = $('compTemporalSmartDropdown');
+            const filter = $('compTemporalSmartFilter');
+            if (!dd) return;
+            const willOpen = dd.classList.contains('hidden');
+            dd.classList.toggle('hidden', !willOpen);
+            filter?.classList.toggle('open', willOpen);
+            $('compTemporalSmartTrigger')?.setAttribute?.('aria-expanded', willOpen ? 'true' : 'false');
+        });
+
+        bindControl('compTemporalSmartSearch', 'input', (e) => {
+            state.temporalSmartSearch = String(e.target.value || '').trim().toLowerCase();
+            renderTemporalSmartOptionsOnly();
+        });
+
+        bindControl('btnCompTemporalSmartSelectVisible', 'click', () => {
+            const visibleKeys = getFilteredSmartOptions().map(o => o.key);
+            const current = new Set(state.temporalSelectedItems[state.temporalDimension] || []);
+            visibleKeys.forEach(k => current.add(k));
+            setTemporalSmartSelection(Array.from(current));
+        });
+
+        bindControl('btnCompTemporalSmartClear', 'click', () => {
+            state.temporalSmartSearch = '';
+            const searchInput = $('compTemporalSmartSearch');
+            if (searchInput) searchInput.value = '';
+            setTemporalSmartSelection([]);
+        });
+
+        if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+            document.addEventListener('click', (e) => {
+                const filter = $('compTemporalSmartFilter');
+                const dd = $('compTemporalSmartDropdown');
+                if (!filter || !dd || dd.classList.contains('hidden')) return;
+                if (typeof filter.contains === 'function' && e.target && !filter.contains(e.target)) {
+                    closeTemporalSmartDropdown();
+                }
+            });
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') closeTemporalSmartDropdown();
+            });
+        }
 
         if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
             document.addEventListener('keydown', (e) => {
@@ -637,10 +689,122 @@
         modal.classList.remove('hidden');
     }
 
+    function closeTemporalSmartDropdown() {
+        $('compTemporalSmartDropdown')?.classList.add('hidden');
+        $('compTemporalSmartFilter')?.classList.remove('open');
+        $('compTemporalSmartTrigger')?.setAttribute?.('aria-expanded', 'false');
+    }
+
+    function getSmartFilterMeta(dim) {
+        if (dim === 'subgrupo') {
+            return state.nivel === 'grupo'
+                ? { label: 'Grupos SIGTAP', allText: 'Todos' }
+                : { label: 'Subgrupos SIGTAP', allText: 'Todos' };
+        }
+        if (dim === 'procedimento') return { label: 'Procedimentos', allText: 'Todos' };
+        if (dim === 'cbo') return { label: 'Ocupações (CBO)', allText: 'Todos' };
+        return { label: 'Unidades', allText: 'Todas' };
+    }
+
+    function getFilteredSmartOptions() {
+        const opts = state.temporalSmartOptions || [];
+        const q = state.temporalSmartSearch || '';
+        if (!q) return opts;
+        return opts.filter(o => o.searchText.includes(q));
+    }
+
+    function renderTemporalSmartOptionsOnly() {
+        const listEl = $('compTemporalSmartList');
+        if (!listEl) return;
+        const dim = state.temporalDimension;
+        const selectedSet = new Set((state.temporalSelectedItems[dim] || []).map(String));
+        const visible = getFilteredSmartOptions();
+
+        if (visible.length === 0) {
+            listEl.innerHTML = '<div class="ms-empty-msg">Nenhuma opção encontrada</div>';
+            return;
+        }
+
+        listEl.innerHTML = visible.slice(0, 300).map(opt => {
+            const isSel = selectedSet.has(opt.key);
+            return `<label class="ms-option-item ${isSel ? 'is-selected' : ''}">
+                <input type="checkbox" value="${escapeHtml(opt.key)}" ${isSel ? 'checked' : ''}>
+                <span class="ms-option-label">${escapeHtml(opt.label)}</span>
+            </label>`;
+        }).join('');
+
+        listEl.querySelectorAll('input[type="checkbox"]').forEach(chk => {
+            chk.addEventListener('change', () => {
+                const cur = new Set((state.temporalSelectedItems[dim] || []).map(String));
+                if (chk.checked) cur.add(chk.value);
+                else cur.delete(chk.value);
+                setTemporalSmartSelection(Array.from(cur));
+            });
+        });
+    }
+
+    function renderTemporalSmartFilter(allRows) {
+        const dim = state.temporalDimension;
+        const meta = getSmartFilterMeta(dim);
+        const labelEl = $('compTemporalSmartLabel');
+        const triggerTextEl = $('compTemporalSmartTriggerText');
+        const triggerEl = $('compTemporalSmartTrigger');
+
+        if (labelEl) labelEl.textContent = meta.label;
+
+        const options = (allRows || []).map(r => {
+            const key = String(r.id);
+            const label = dim === 'unidade' ? String(r.nome || key) : `${r.codigo} — ${r.nome}`;
+            return { key, label, searchText: label.toLowerCase() };
+        });
+        state.temporalSmartOptions = options;
+
+        const validKeys = new Set(options.map(o => o.key));
+        const selected = (state.temporalSelectedItems[dim] || []).map(String).filter(k => validKeys.has(k));
+        state.temporalSelectedItems[dim] = selected;
+
+        if (triggerTextEl) {
+            if (selected.length === 0) {
+                triggerTextEl.textContent = meta.allText;
+                if (triggerEl) triggerEl.title = `${meta.label}: ${meta.allText}`;
+            } else if (selected.length === 1) {
+                const found = options.find(o => o.key === selected[0]);
+                const txt = found ? found.label : selected[0];
+                triggerTextEl.textContent = txt;
+                if (triggerEl) triggerEl.title = txt;
+            } else {
+                const names = selected.map(k => (options.find(o => o.key === k) || { label: k }).label);
+                triggerTextEl.textContent = `${selected.length} selecionados`;
+                if (triggerEl) triggerEl.title = names.join(', ');
+            }
+        }
+
+        renderTemporalSmartOptionsOnly();
+    }
+
+    function setTemporalSmartSelection(keys) {
+        const dim = state.temporalDimension;
+        const seen = new Set();
+        const normalized = [];
+        (Array.isArray(keys) ? keys : []).forEach(k => {
+            const s = String(k || '').trim();
+            if (s && !seen.has(s)) {
+                seen.add(s);
+                normalized.push(s);
+            }
+        });
+        state.temporalSelectedItems[dim] = normalized;
+        renderTemporalMultiBlock(state.lastData);
+    }
+
     function setTemporalDimension(dimension) {
         const valid = ['unidade', 'subgrupo', 'procedimento', 'cbo'];
         if (!valid.includes(dimension)) return;
         state.temporalDimension = dimension;
+        state.temporalSmartSearch = '';
+        const searchInput = $('compTemporalSmartSearch');
+        if (searchInput) searchInput.value = '';
+        closeTemporalSmartDropdown();
         [
             ['compTemporalTabUnidade', 'unidade'],
             ['compTemporalTabSubgrupo', 'subgrupo'],
@@ -750,8 +914,16 @@
         state.lastTemporalMulti = multi;
 
         renderTemporalPeriodChips(multi.availablePeriods, state.temporalSelectedPeriods);
+        renderTemporalSmartFilter(multi.rows || []);
 
-        const zeradosAll = (multi.rows || []).filter(r => r.zeradoUltimoPeriodo);
+        const selectedItemKeys = state.temporalSelectedItems[state.temporalDimension] || [];
+        const selectedItemSet = selectedItemKeys.length > 0 ? new Set(selectedItemKeys.map(String)) : null;
+
+        let rows = selectedItemSet
+            ? (multi.rows || []).filter(r => selectedItemSet.has(String(r.id)))
+            : [...(multi.rows || [])];
+
+        const zeradosAll = rows.filter(r => r.zeradoUltimoPeriodo);
         const countEl = $('compTemporalZeradosCount');
         if (countEl) countEl.textContent = String(zeradosAll.length);
 
@@ -760,7 +932,6 @@
             return;
         }
 
-        let rows = [...(multi.rows || [])];
         if (state.temporalZeradosOnly) {
             rows = rows.filter(r => r.zeradoUltimoPeriodo);
         }
@@ -821,7 +992,47 @@
                    `${showVal ? `<td class="${cls} comp-val-cell${!showQtd ? ' comp-group-start' : ''}">${escapeHtml(fmtMoeda(c.valor))}</td>` : ''}`;
         };
 
-        const t = multi.totals || {};
+        const round2 = (n) => Math.round(((Number(n) || 0) + Number.EPSILON) * 100) / 100;
+        const calcDeltaPct = (base, comp) => (base === 0 ? (comp === 0 ? 0 : null) : round2(((comp - base) / base) * 100));
+
+        const t = (() => {
+            if (!selectedItemSet && !state.temporalZeradosOnly && !state.temporalSearch) {
+                return multi.totals || {};
+            }
+            const cells = {};
+            periods.forEach(p => { cells[p.key] = { valor: 0, qtd: 0 }; });
+            let sumVal = 0;
+            let sumQtd = 0;
+            rows.forEach(r => {
+                periods.forEach(p => {
+                    const c = (r.cells && r.cells[p.key]) || { valor: 0, qtd: 0 };
+                    cells[p.key].valor += Number(c.valor) || 0;
+                    cells[p.key].qtd += Number(c.qtd) || 0;
+                });
+                sumVal += Number(r.totalValor) || 0;
+                sumQtd += Number(r.totalQtd) || 0;
+            });
+            periods.forEach(p => { cells[p.key].valor = round2(cells[p.key].valor); });
+            sumVal = round2(sumVal);
+            rows.forEach(r => {
+                r.pctParticipacao = sumVal > 0 ? round2((r.totalValor / sumVal) * 100) : 0;
+            });
+            const baseCell = (multi.basePeriodKey && cells[multi.basePeriodKey]) || { valor: 0, qtd: 0 };
+            const lastCell = (multi.lastPeriodKey && cells[multi.lastPeriodKey]) || { valor: 0, qtd: 0 };
+            const dValAbs = periods.length >= 2 ? round2(lastCell.valor - baseCell.valor) : 0;
+            const dQtdAbs = periods.length >= 2 ? Math.round(lastCell.qtd - baseCell.qtd) : 0;
+            return {
+                cells,
+                totalValor: sumVal,
+                totalQtd: sumQtd,
+                mediaValor: periods.length > 0 ? round2(sumVal / periods.length) : 0,
+                mediaQtd: periods.length > 0 ? Math.round(sumQtd / periods.length) : 0,
+                deltaValorAbs: dValAbs,
+                deltaValorPct: periods.length >= 2 ? calcDeltaPct(baseCell.valor, lastCell.valor) : 0,
+                deltaQtdAbs: dQtdAbs,
+                deltaQtdPct: periods.length >= 2 ? calcDeltaPct(baseCell.qtd, lastCell.qtd) : 0
+            };
+        })();
         const totalLabels = {
             unidade: `Todas as Unidades (${fmtNum(rows.length)})`,
             subgrupo: `${state.nivel === 'grupo' ? 'Todos os Grupos' : 'Todos os Subgrupos'} (${fmtNum(rows.length)})`,
@@ -1344,6 +1555,7 @@
         nextSlide,
         prevSlide,
         setTemporalDimension,
+        setTemporalSmartSelection,
         exportPDF,
         exportExcel,
         getState: () => ({ ...state })

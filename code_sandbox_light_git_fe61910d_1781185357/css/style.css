@@ -9400,6 +9400,37 @@ html {
     font-weight: 700;
 }
 
+.comp-temporal-controls .ms-filter {
+    position: relative;
+    width: 100%;
+}
+
+.comp-temporal-controls .ms-trigger {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
+    text-align: left;
+    cursor: pointer;
+    background: var(--gray-50);
+    min-height: 36px;
+}
+
+.comp-temporal-controls .ms-option-item {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    text-transform: none;
+    letter-spacing: 0;
+    font-size: 0.78rem;
+    font-weight: 500;
+    color: var(--gray-700);
+}
+
+.comp-temporal-controls .ms-dropdown {
+    z-index: 450;
+}
+
 
 
 

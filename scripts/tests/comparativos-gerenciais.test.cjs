@@ -321,6 +321,9 @@ function loadComparativosModule() {
         'compTemporalTabUnidade', 'compTemporalTabSubgrupo', 'compTemporalTabProcedimento', 'compTemporalTabCbo',
         'compTemporalGranularity', 'compTemporalPeriodsChips', 'compTemporalDisplayMode',
         'compTemporalCompareMode', 'compTemporalSearch', 'compTemporalSort', 'btnCompTemporalZerados',
+        'compTemporalSmartFilter', 'compTemporalSmartLabel', 'compTemporalSmartTrigger',
+        'compTemporalSmartTriggerText', 'compTemporalSmartDropdown', 'compTemporalSmartSearch',
+        'compTemporalSmartList', 'btnCompTemporalSmartSelectVisible', 'btnCompTemporalSmartClear',
         'modalComparativoDrilldown', 'compDrilldownTitle', 'compDrilldownSubtitle', 'compDrilldownBody',
         'btnCloseCompDrilldown', 'btnCompApresentacao', 'btnCompExportPDF', 'btnCompExportExcel',
         'comparativosPresentationOverlay', 'compPresHeaderTitle', 'compPresHeaderMeta',
@@ -659,5 +662,54 @@ test('ComparativosModule exibe bloco Variacao Temporal em largura total com 4 ab
     assert.match(tableHtml, /comp-period-odd/);
     assert.match(tableHtml, /comp-delta-stack/);
     assert.doesNotMatch(tableHtml, /<td class="text-right comp-period-even/);
+});
+
+test('Filtro inteligente multi-select adapta opcoes a aba ativa e recalcula totais para selecoes multiplas', () => {
+    const html = fs.readFileSync(
+        path.join(__dirname, '../../code_sandbox_light_git_fe61910d_1781185357/index.html'),
+        'utf8'
+    );
+    assert.match(html, /id="compTemporalSmartFilter"/);
+    assert.match(html, /id="compTemporalSmartLabel"/);
+    assert.match(html, /id="compTemporalSmartTrigger"/);
+    assert.match(html, /id="compTemporalSmartDropdown"/);
+    assert.match(html, /id="compTemporalSmartList"/);
+
+    const { mod, elMap } = loadComparativosModule();
+    elMap.get('compTemporalSmartDropdown').classList.add('hidden');
+    mod.init();
+    mod.render(SAMPLE_DATA_MULTI_CMP);
+
+    // 1) Na aba Unidade, label e lista refletem Unidades
+    assert.match(elMap.get('compTemporalSmartLabel').textContent, /Unidades/i);
+    assert.match(elMap.get('compTemporalSmartList').innerHTML, /HOSPITAL MUNICIPAL/);
+    assert.match(elMap.get('compTemporalSmartList').innerHTML, /POLICLINICA/);
+
+    // 2) Selecionar multiplas unidades (aqui apenas u_2 para testar filtragem e recalculo)
+    assert.equal(typeof mod.setTemporalSmartSelection, 'function');
+    mod.setTemporalSmartSelection(['u_2']);
+    let filteredHtml = elMap.get('compTemporalTableContainer').innerHTML;
+    assert.match(filteredHtml, /POLICLINICA/);
+    assert.doesNotMatch(filteredHtml, /HOSPITAL MUNICIPAL/);
+    assert.match(filteredHtml, /Todas as Unidades \(1\)/);
+    assert.equal(elMap.get('compTemporalSmartTriggerText').textContent, 'POLICLINICA');
+
+    // 3) Selecionar 2 procedimentos na aba Procedimento
+    mod.setTemporalDimension('procedimento');
+    assert.match(elMap.get('compTemporalSmartLabel').textContent, /Procedimentos/i);
+    assert.match(elMap.get('compTemporalSmartList').innerHTML, /030101007-2/);
+    mod.setTemporalSmartSelection(['0301010072', '0205020046']);
+    assert.equal(elMap.get('compTemporalSmartTriggerText').textContent, '2 selecionados');
+    const procHtml = elMap.get('compTemporalTableContainer').innerHTML;
+    assert.match(procHtml, /CONSULTA MEDICA/);
+    assert.match(procHtml, /ULTRASSONOGRAFIA/);
+    assert.doesNotMatch(procHtml, /COLESTEROL/);
+    assert.match(procHtml, /Todos os Procedimentos \(2\)/);
+
+    // 4) Na aba Subgrupo e CBO, label e lista mudam contextualmente
+    mod.setTemporalDimension('subgrupo');
+    assert.match(elMap.get('compTemporalSmartLabel').textContent, /Subgrupos/i);
+    mod.setTemporalDimension('cbo');
+    assert.match(elMap.get('compTemporalSmartLabel').textContent, /CBO/i);
 });
 
