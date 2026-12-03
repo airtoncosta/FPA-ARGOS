@@ -657,9 +657,13 @@ test('ComparativosModule exibe bloco Variacao Temporal em largura total com 4 ab
     assert.match(cssSrc, /\.comp-temporal-subtitle\s*\{[^}]*rgba\(255,\s*255,\s*255/s);
     assert.doesNotMatch(cssSrc, /\.comp-temporal-table th:first-child/);
     assert.match(cssSrc, /\.comp-temporal-table thead tr:first-child th:first-child/);
+    assert.match(cssSrc, /\.comp-temporal-table tbody td:not\(:first-child\)\s*\{[^}]*text-align:\s*center/s);
+    assert.doesNotMatch(cssSrc, /\.comp-temporal-table tbody td\.comp-period-odd\s*\{[^}]*#e2e8f0/is);
+    assert.match(cssSrc, /\.comp-delta-stack \.comp-delta-badge\s*\{[^}]*font-size:\s*0\.8[2-9]rem/s);
     assert.match(tableHtml, /comp-temporal-table is-compact/);
     assert.match(tableHtml, /comp-period-even/);
     assert.match(tableHtml, /comp-period-odd/);
     assert.match(tableHtml, /comp-delta-stack/);
+    assert.doesNotMatch(tableHtml, /<td class="text-right comp-period-even/);
 });
 

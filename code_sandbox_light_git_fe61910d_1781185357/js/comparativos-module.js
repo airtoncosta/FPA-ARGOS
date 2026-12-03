@@ -694,7 +694,7 @@
             const signQ = row.deltaQtdAbs > 0 ? '+' : '';
             const pctQ = row.deltaQtdPct !== null ? ` (${row.deltaQtdPct > 0 ? '+' : ''}${row.deltaQtdPct.toFixed(1).replace('.', ',')}%)` : '';
             const clsQ = row.deltaQtdAbs > 0 ? 'comp-delta-up' : (row.deltaQtdAbs < 0 ? 'comp-delta-down' : 'comp-delta-neutral');
-            parts.push(`<span class="comp-delta-badge ${clsQ}">${signQ}${escapeHtml(fmtNum(row.deltaQtdAbs))} un.${escapeHtml(pctQ)}</span>`);
+            parts.push(`<span class="comp-delta-badge is-qty ${clsQ}">${signQ}${escapeHtml(fmtNum(row.deltaQtdAbs))} un.${escapeHtml(pctQ)}</span>`);
         }
         return `<div class="comp-delta-stack">${parts.join('')}</div>`;
     }
@@ -845,8 +845,8 @@
 
         const renderCells = (cellObj, cls) => {
             const c = cellObj || { qtd: 0, valor: 0 };
-            return `${showQtd ? `<td class="text-right ${cls} comp-group-start">${escapeHtml(fmtNum(c.qtd))}</td>` : ''}` +
-                   `${showVal ? `<td class="text-right ${cls}${!showQtd ? ' comp-group-start' : ''}">${escapeHtml(fmtMoeda(c.valor))}</td>` : ''}`;
+            return `${showQtd ? `<td class="${cls} comp-qty-cell comp-group-start">${escapeHtml(fmtNum(c.qtd))}</td>` : ''}` +
+                   `${showVal ? `<td class="${cls} comp-val-cell${!showQtd ? ' comp-group-start' : ''}">${escapeHtml(fmtMoeda(c.valor))}</td>` : ''}`;
         };
 
         const t = multi.totals || {};
@@ -863,8 +863,8 @@
                 ${periods.map((p, idx) => renderCells((t.cells || {})[p.key], idx % 2 === 0 ? 'comp-period-even' : 'comp-period-odd')).join('')}
                 ${renderCells({ qtd: t.totalQtd, valor: t.totalValor }, 'comp-period-total')}
                 ${renderCells({ qtd: t.mediaQtd, valor: t.mediaValor }, 'comp-period-avg')}
-                <td class="text-right comp-group-start">100,0%</td>
-                <td class="text-right comp-group-start">${periods.length >= 2 ? formatMultiDeltaBadge({ deltaValorAbs: t.deltaValorAbs, deltaValorPct: t.deltaValorPct, deltaQtdAbs: t.deltaQtdAbs, deltaQtdPct: t.deltaQtdPct }, mode) : '—'}</td>
+                <td class="comp-group-start">100,0%</td>
+                <td class="comp-group-start">${periods.length >= 2 ? formatMultiDeltaBadge({ deltaValorAbs: t.deltaValorAbs, deltaValorPct: t.deltaValorPct, deltaQtdAbs: t.deltaQtdAbs, deltaQtdPct: t.deltaQtdPct }, mode) : '—'}</td>
             </tr>
         `;
 
@@ -882,8 +882,8 @@
                     ${periods.map((p, idx) => renderCells(r.cells[p.key], idx % 2 === 0 ? 'comp-period-even' : 'comp-period-odd')).join('')}
                     ${renderCells({ qtd: r.totalQtd, valor: r.totalValor }, 'comp-period-total')}
                     ${renderCells({ qtd: r.mediaQtd, valor: r.mediaValor }, 'comp-period-avg')}
-                    <td class="text-right comp-group-start">${escapeHtml(fmtPct(r.pctParticipacao))}</td>
-                    <td class="text-right comp-group-start">${periods.length >= 2 ? formatMultiDeltaBadge(r, mode) : '—'}</td>
+                    <td class="comp-group-start">${escapeHtml(fmtPct(r.pctParticipacao))}</td>
+                    <td class="comp-group-start">${periods.length >= 2 ? formatMultiDeltaBadge(r, mode) : '—'}</td>
                 </tr>`;
             }).join('');
 

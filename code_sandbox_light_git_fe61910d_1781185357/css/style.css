@@ -9236,22 +9236,23 @@ html {
 .comp-temporal-table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 0.78rem;
+    font-size: 0.8rem;
+    color: #0f172a;
 }
 
 .comp-temporal-table th,
 .comp-temporal-table td {
-    padding: 0.48rem 0.6rem;
-    border-bottom: 1px solid var(--gray-200);
-    border-right: 1px solid var(--gray-200);
+    padding: 0.52rem 0.58rem;
+    border-bottom: 1px solid #e2e8f0;
+    border-right: 1px solid #e2e8f0;
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
 }
 
 .comp-temporal-table.is-compact th,
 .comp-temporal-table.is-compact td {
-    padding: 0.34rem 0.36rem;
-    font-size: 0.72rem;
+    padding: 0.44rem 0.38rem;
+    font-size: 0.77rem;
 }
 
 .comp-temporal-table.is-compact thead th {
@@ -9259,8 +9260,8 @@ html {
 }
 
 .comp-temporal-table thead th {
-    background: var(--gray-50);
-    color: var(--gray-700);
+    background: #eff6ff;
+    color: #0a4b8c;
     font-weight: 700;
     text-align: center;
 }
@@ -9272,42 +9273,61 @@ html {
     left: 0;
     background: var(--white);
     z-index: 2;
-    min-width: 210px;
-    max-width: 300px;
+    min-width: 205px;
+    max-width: 295px;
     white-space: normal;
-    line-height: 1.25;
-    border-right: 2px solid var(--gray-300);
+    line-height: 1.3;
+    border-right: 2px solid #93c5fd;
     font-weight: 600;
+    color: #0f172a;
 }
 
 .comp-temporal-table.is-compact thead tr:first-child th:first-child,
 .comp-temporal-table.is-compact tbody td:first-child {
     min-width: 145px;
-    max-width: 205px;
+    max-width: 200px;
 }
 
 .comp-temporal-table thead tr:nth-child(2) th {
-    text-align: right;
-    font-size: 0.72rem;
+    text-align: center;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.015em;
 }
 
-/* Alternância visual evidente entre períodos e blocos */
+.comp-temporal-table tbody td:not(:first-child) {
+    text-align: center;
+    color: #0f172a;
+    font-weight: 500;
+}
+
+.comp-temporal-table tbody td.comp-val-cell {
+    font-weight: 600;
+    color: #0f172a;
+}
+
+.comp-temporal-table tbody td.comp-qty-cell {
+    font-weight: 500;
+    color: #1e293b;
+}
+
+/* Alternância visual limpa e luminosa entre períodos e blocos (sem cinza opaco) */
 .comp-temporal-table thead th.comp-period-even {
     background: #dbeafe;
     color: #1e3a8a;
 }
 
 .comp-temporal-table tbody td.comp-period-even {
-    background: #f0f7ff;
+    background: #ffffff;
 }
 
 .comp-temporal-table thead th.comp-period-odd {
-    background: #cbd5e1;
-    color: #0f172a;
+    background: #ccfbf1;
+    color: #115e59;
 }
 
 .comp-temporal-table tbody td.comp-period-odd {
-    background: #e2e8f0;
+    background: #f0fdfa;
 }
 
 .comp-temporal-table thead th.comp-period-total {
@@ -9318,20 +9338,22 @@ html {
 .comp-temporal-table tbody td.comp-period-total {
     background: #ecfdf5;
     font-weight: 600;
+    color: #064e3b;
 }
 
 .comp-temporal-table thead th.comp-period-avg {
-    background: #f1f5f9;
-    color: #334155;
+    background: #e0e7ff;
+    color: #312e81;
 }
 
 .comp-temporal-table tbody td.comp-period-avg {
-    background: #f8fafc;
+    background: #eef2ff;
+    color: #1e1b4b;
 }
 
 .comp-temporal-table th.comp-group-start,
 .comp-temporal-table td.comp-group-start {
-    border-left: 2px solid #94a3b8;
+    border-left: 2px solid #93c5fd;
 }
 
 .comp-temporal-table tbody tr:hover td:not(.comp-temporal-total-row td) {
@@ -9341,22 +9363,30 @@ html {
 .comp-delta-stack {
     display: flex;
     flex-direction: column;
-    align-items: flex-end;
-    gap: 2px;
+    align-items: center;
+    gap: 4px;
 }
 
 .comp-delta-stack .comp-delta-badge {
     margin-left: 0 !important;
-    font-size: 0.71rem;
-    padding: 0.14rem 0.42rem;
+    font-size: 0.85rem;
+    font-weight: 700;
+    padding: 0.24rem 0.6rem;
+    line-height: 1.25;
+}
+
+.comp-delta-stack .comp-delta-badge.is-qty {
+    font-size: 0.77rem;
+    font-weight: 600;
+    padding: 0.16rem 0.5rem;
 }
 
 .comp-temporal-total-row td {
     background: #dbeafe !important;
-    color: var(--sus-blue);
-    font-weight: 700;
-    border-top: 2px solid #60a5fa;
-    border-bottom: 2px solid #60a5fa;
+    color: #0a4b8c !important;
+    font-weight: 700 !important;
+    border-top: 2px solid #3b82f6;
+    border-bottom: 2px solid #3b82f6;
 }
 
 .comp-zerado-tag {
