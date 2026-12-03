@@ -9085,6 +9085,210 @@ html {
     min-height: 62vh;
 }
 
+/* Bloco Variação Temporal (Largura Total + Multi-Período) */
+.comp-temporal-card {
+    width: 100%;
+}
+
+.comp-temporal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+}
+
+.comp-temporal-title-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+}
+
+.comp-temporal-subtitle {
+    font-size: 0.74rem;
+    font-weight: 400;
+    color: var(--gray-500);
+}
+
+.comp-temporal-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    background: var(--gray-100);
+    padding: 4px;
+    border-radius: 10px;
+    border: 1px solid var(--gray-200);
+}
+
+.comp-tab-btn {
+    border: none;
+    background: transparent;
+    padding: 0.42rem 0.85rem;
+    border-radius: 7px;
+    font-size: 0.79rem;
+    font-weight: 600;
+    color: var(--gray-700);
+    cursor: pointer;
+    transition: background var(--transition), color var(--transition);
+}
+
+.comp-tab-btn:hover {
+    background: rgba(21, 101, 192, 0.08);
+    color: var(--sus-blue);
+}
+
+.comp-tab-btn.active {
+    background: var(--sus-blue);
+    color: #fff;
+    box-shadow: var(--shadow-sm);
+}
+
+.comp-temporal-controls {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 0.75rem;
+    padding: 0.85rem 1rem;
+    background: var(--gray-50);
+    border-bottom: 1px solid var(--gray-200);
+}
+
+.comp-control-end {
+    justify-content: flex-end;
+}
+
+.comp-btn-zerados {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
+    width: 100%;
+    padding: 0.48rem 0.7rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid #fecaca;
+    background: #fff5f5;
+    color: #991b1b;
+    font-size: 0.79rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.comp-btn-zerados strong {
+    background: #fee2e2;
+    padding: 0.1rem 0.42rem;
+    border-radius: 999px;
+    font-size: 0.72rem;
+}
+
+.comp-btn-zerados.active {
+    background: var(--sus-red);
+    color: #fff;
+    border-color: var(--sus-red);
+}
+
+.comp-btn-zerados.active strong {
+    background: rgba(255, 255, 255, 0.25);
+    color: #fff;
+}
+
+.comp-periods-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.65rem 1rem;
+    background: #fff;
+    border-bottom: 1px solid var(--gray-200);
+}
+
+.comp-periods-label {
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--gray-500);
+    text-transform: uppercase;
+}
+
+.comp-period-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+.comp-period-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.28rem 0.62rem;
+    border-radius: 999px;
+    border: 1px solid var(--gray-300);
+    background: var(--gray-50);
+    color: var(--gray-700);
+    font-size: 0.76rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.comp-period-chip.active {
+    background: #eff6ff;
+    border-color: var(--sus-blue-light);
+    color: var(--sus-blue);
+}
+
+.comp-temporal-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.78rem;
+}
+
+.comp-temporal-table th,
+.comp-temporal-table td {
+    padding: 0.48rem 0.6rem;
+    border-bottom: 1px solid var(--gray-200);
+    border-right: 1px solid var(--gray-100);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.comp-temporal-table thead th {
+    background: var(--gray-50);
+    color: var(--gray-700);
+    font-weight: 700;
+    text-align: center;
+}
+
+.comp-temporal-table th:first-child,
+.comp-temporal-table td:first-child {
+    text-align: left;
+    position: sticky;
+    left: 0;
+    background: var(--white);
+    z-index: 2;
+    min-width: 240px;
+    max-width: 340px;
+    white-space: normal;
+    border-right: 2px solid var(--gray-200);
+    font-weight: 600;
+}
+
+.comp-temporal-total-row td {
+    background: #eff6ff !important;
+    color: var(--sus-blue);
+    font-weight: 700;
+    border-top: 2px solid #bfdbfe;
+    border-bottom: 2px solid #bfdbfe;
+}
+
+.comp-zerado-tag {
+    display: inline-block;
+    margin-left: 0.35rem;
+    padding: 0.1rem 0.4rem;
+    border-radius: 999px;
+    background: #fee2e2;
+    color: #991b1b;
+    font-size: 0.68rem;
+    font-weight: 700;
+}
+
+
 
 
 

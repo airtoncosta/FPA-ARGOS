@@ -24,6 +24,15 @@
         topLimit: 8,
         stackedPctMode: false,
         matrixPctMode: false,
+        temporalDimension: 'unidade',
+        temporalGranularity: 'mensal',
+        temporalSelectedPeriods: [],
+        temporalDisplayMode: 'both',
+        temporalCompareMode: 'ultimo_vs_anterior',
+        temporalSearch: '',
+        temporalSort: 'total_desc',
+        temporalZeradosOnly: false,
+        lastTemporalMulti: null,
         lastData: null,
         lastSnapshot: null,
         charts: {},
@@ -198,6 +207,42 @@
         });
         bindControl('btnCompExportExcel', 'click', () => {
             if (typeof api.exportExcel === 'function') api.exportExcel();
+        });
+
+        [
+            ['compTemporalTabUnidade', 'unidade'],
+            ['compTemporalTabSubgrupo', 'subgrupo'],
+            ['compTemporalTabProcedimento', 'procedimento'],
+            ['compTemporalTabCbo', 'cbo']
+        ].forEach(([tabId, dim]) => {
+            bindControl(tabId, 'click', () => setTemporalDimension(dim));
+        });
+
+        bindControl('compTemporalGranularity', 'change', (e) => {
+            state.temporalGranularity = e.target.value || 'mensal';
+            state.temporalSelectedPeriods = [];
+            render(state.lastData);
+        });
+        bindControl('compTemporalDisplayMode', 'change', (e) => {
+            state.temporalDisplayMode = e.target.value || 'both';
+            renderTemporalMultiBlock(state.lastData);
+        });
+        bindControl('compTemporalCompareMode', 'change', (e) => {
+            state.temporalCompareMode = e.target.value || 'ultimo_vs_anterior';
+            renderTemporalMultiBlock(state.lastData);
+        });
+        bindControl('compTemporalSort', 'change', (e) => {
+            state.temporalSort = e.target.value || 'total_desc';
+            renderTemporalMultiBlock(state.lastData);
+        });
+        bindControl('compTemporalSearch', 'input', (e) => {
+            state.temporalSearch = String(e.target.value || '').trim().toLowerCase();
+            renderTemporalMultiBlock(state.lastData);
+        });
+        bindControl('btnCompTemporalZerados', 'click', () => {
+            state.temporalZeradosOnly = !state.temporalZeradosOnly;
+            $('btnCompTemporalZerados')?.classList.toggle('active', state.temporalZeradosOnly);
+            renderTemporalMultiBlock(state.lastData);
         });
 
         if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
@@ -620,57 +665,213 @@
         modal.classList.remove('hidden');
     }
 
-    function renderDeltaBadge(row) {
-        if (row.novo) return '<span class="comp-delta-badge comp-delta-new">Novo</span>';
-        if (row.deltaAbs > 0) {
-            const pct = row.deltaPct !== null ? ` (+${row.deltaPct.toFixed(1).replace('.', ',')}%)` : '';
-            return `<span class="comp-delta-badge comp-delta-up">▲ +${escapeHtml(fmtMetric(row.deltaAbs))}${escapeHtml(pct)}</span>`;
-        }
-        if (row.deltaAbs < 0) {
-            const pct = row.deltaPct !== null ? ` (${row.deltaPct.toFixed(1).replace('.', ',')}%)` : '';
-            return `<span class="comp-delta-badge comp-delta-down">▼ ${escapeHtml(fmtMetric(row.deltaAbs))}${escapeHtml(pct)}</span>`;
-        }
-        return '<span class="comp-delta-badge comp-delta-neutral">0,0%</span>';
+    function setTemporalDimension(dimension) {
+        const valid = ['unidade', 'subgrupo', 'procedimento', 'cbo'];
+        if (!valid.includes(dimension)) return;
+        state.temporalDimension = dimension;
+        [
+            ['compTemporalTabUnidade', 'unidade'],
+            ['compTemporalTabSubgrupo', 'subgrupo'],
+            ['compTemporalTabProcedimento', 'procedimento'],
+            ['compTemporalTabCbo', 'cbo']
+        ].forEach(([tabId, dim]) => {
+            $(tabId)?.classList.toggle('active', dim === dimension);
+        });
+        renderTemporalMultiBlock(state.lastData);
     }
 
-    function renderTemporalTables(temporal) {
-        const container = $('compTemporalTableContainer');
-        if (!container) return;
+    function formatMultiDeltaBadge(row, displayMode) {
+        if (row.novoNoUltimoPeriodo) return '<span class="comp-delta-badge comp-delta-new">Novo</span>';
+        const parts = [];
+        if (displayMode !== 'qtd') {
+            const sign = row.deltaValorAbs > 0 ? '+' : '';
+            const pct = row.deltaValorPct !== null ? ` (${row.deltaValorPct > 0 ? '+' : ''}${row.deltaValorPct.toFixed(1).replace('.', ',')}%)` : '';
+            const cls = row.deltaValorAbs > 0 ? 'comp-delta-up' : (row.deltaValorAbs < 0 ? 'comp-delta-down' : 'comp-delta-neutral');
+            const arrow = row.deltaValorAbs > 0 ? '▲ ' : (row.deltaValorAbs < 0 ? '▼ ' : '');
+            parts.push(`<span class="comp-delta-badge ${cls}">${arrow}${sign}${escapeHtml(fmtMoeda(row.deltaValorAbs))}${escapeHtml(pct)}</span>`);
+        }
+        if (displayMode !== 'val') {
+            const signQ = row.deltaQtdAbs > 0 ? '+' : '';
+            const pctQ = row.deltaQtdPct !== null ? ` (${row.deltaQtdPct > 0 ? '+' : ''}${row.deltaQtdPct.toFixed(1).replace('.', ',')}%)` : '';
+            const clsQ = row.deltaQtdAbs > 0 ? 'comp-delta-up' : (row.deltaQtdAbs < 0 ? 'comp-delta-down' : 'comp-delta-neutral');
+            parts.push(`<span class="comp-delta-badge ${clsQ}" style="margin-left:3px;">${signQ}${escapeHtml(fmtNum(row.deltaQtdAbs))} un.${escapeHtml(pctQ)}</span>`);
+        }
+        return parts.join(' ');
+    }
 
-        if (!temporal || !temporal.hasDetailedLines || (temporal.competencias || []).length < 2) {
-            container.innerHTML = '<div style="padding:1.25rem;color:#64748b;">Importe ao menos 2 competências com linhas detalhadas para comparar variações entre períodos.</div>';
+    function renderTemporalPeriodChips(availablePeriods, selectedPeriods) {
+        const chipsEl = $('compTemporalPeriodsChips');
+        if (!chipsEl) return;
+        if (!availablePeriods || availablePeriods.length === 0) {
+            chipsEl.innerHTML = '<span style="font-size:0.76rem;color:#64748b;">Nenhum período disponível</span>';
+            return;
+        }
+        const activeKeys = new Set(
+            (selectedPeriods && selectedPeriods.length > 0 ? selectedPeriods : availablePeriods.map(p => p.key)).map(String)
+        );
+        chipsEl.innerHTML = availablePeriods.map(p => {
+            const isActive = activeKeys.has(String(p.key));
+            return `<button type="button" class="comp-period-chip ${isActive ? 'active' : ''}" data-period="${escapeHtml(p.key)}">
+                <i class="fas ${isActive ? 'fa-check-square' : 'fa-square'}"></i>
+                <span>${escapeHtml(p.label)}</span>
+            </button>`;
+        }).join('');
+
+        chipsEl.querySelectorAll('.comp-period-chip').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const key = btn.dataset.period;
+                const current = state.temporalSelectedPeriods.length > 0
+                    ? [...state.temporalSelectedPeriods]
+                    : availablePeriods.map(p => p.key);
+                const idx = current.indexOf(key);
+                if (idx >= 0) {
+                    if (current.length <= 1) return; // mantém ao menos 1 período ativo
+                    current.splice(idx, 1);
+                } else {
+                    current.push(key);
+                }
+                state.temporalSelectedPeriods = current;
+                renderTemporalMultiBlock(state.lastData);
+            });
+        });
+    }
+
+    function renderTemporalMultiBlock(data) {
+        const container = $('compTemporalTableContainer');
+        const engine = root.ComparativosEngine;
+        if (!container || !engine) return;
+        const baseData = data || state.lastData;
+        if (!baseData) return;
+
+        const unitIds = resolveSelectedUnitIds(baseData);
+        const subgrupoCodes = state.subgrupoFilter && state.subgrupoFilter !== 'all' ? [state.subgrupoFilter] : [];
+        const multi = engine.buildVariacaoTemporalMultiPeriodo(baseData, {
+            granularity: state.temporalGranularity,
+            dimension: state.temporalDimension,
+            nivel: state.nivel,
+            valueKind: state.metric,
+            compareMode: state.temporalCompareMode,
+            selectedPeriods: state.temporalSelectedPeriods,
+            unitIds,
+            subgrupoCodes
+        });
+        state.lastTemporalMulti = multi;
+
+        renderTemporalPeriodChips(multi.availablePeriods, state.temporalSelectedPeriods);
+
+        const zeradosAll = (multi.rows || []).filter(r => r.zeradoUltimoPeriodo);
+        const countEl = $('compTemporalZeradosCount');
+        if (countEl) countEl.textContent = String(zeradosAll.length);
+
+        if (!multi.hasDetailedLines || (multi.periods || []).length === 0) {
+            container.innerHTML = '<div style="padding:1.25rem;color:#64748b;">Importe competências com linhas detalhadas para analisar a variação multi-período por Unidade, Subgrupo, Procedimento e CBO.</div>';
             return;
         }
 
-        const buildTable = (title, items, labelKey) => `
-            <div>
-                <h4 style="margin:0 0 0.65rem;color:#0A4B8C;font-size:0.9rem;">${escapeHtml(title)} (${escapeHtml(temporal.compBase)} → ${escapeHtml(temporal.compComparada)})</h4>
-                <table class="data-table">
-                    <thead>
-                        <tr>
-                            <th>Descrição</th>
-                            <th class="text-right">${escapeHtml(temporal.compBase)}</th>
-                            <th class="text-right">${escapeHtml(temporal.compComparada)}</th>
-                            <th class="text-right">Variação</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        ${items.slice(0, 15).map(item => `
-                            <tr>
-                                <td>${escapeHtml(labelKey === 'sub' ? `${item.codigo} — ${item.nome}` : item.nome)}</td>
-                                <td class="text-right">${escapeHtml(fmtMetric(item.valBase))}</td>
-                                <td class="text-right">${escapeHtml(fmtMetric(item.valComparada))}</td>
-                                <td class="text-right">${renderDeltaBadge(item)}</td>
-                            </tr>
-                        `).join('')}
-                    </tbody>
-                </table>
-            </div>
+        let rows = [...(multi.rows || [])];
+        if (state.temporalZeradosOnly) {
+            rows = rows.filter(r => r.zeradoUltimoPeriodo);
+        }
+        if (state.temporalSearch) {
+            const q = state.temporalSearch;
+            rows = rows.filter(r =>
+                String(r.codigo || '').toLowerCase().includes(q) ||
+                String(r.nome || '').toLowerCase().includes(q)
+            );
+        }
+
+        if (state.temporalSort === 'delta_up') {
+            rows.sort((a, b) => b.deltaValorAbs - a.deltaValorAbs);
+        } else if (state.temporalSort === 'delta_down') {
+            rows.sort((a, b) => a.deltaValorAbs - b.deltaValorAbs);
+        } else if (state.temporalSort === 'qtd_desc') {
+            rows.sort((a, b) => b.totalQtd - a.totalQtd || b.totalValor - a.totalValor);
+        } else {
+            rows.sort((a, b) => b.totalValor - a.totalValor || b.totalQtd - a.totalQtd);
+        }
+
+        const mode = state.temporalDisplayMode || 'both';
+        const showVal = mode !== 'qtd';
+        const showQtd = mode !== 'val';
+        const colSpanPerPeriod = (showVal && showQtd) ? 2 : 1;
+        const periods = multi.periods || [];
+        const dimTitles = {
+            unidade: 'Unidade de Saúde',
+            subgrupo: state.nivel === 'grupo' ? 'Grupo SIGTAP' : 'Subgrupo SIGTAP',
+            procedimento: 'Procedimento SIGTAP',
+            cbo: 'Ocupação (CBO)'
+        };
+
+        const headerRow1 = [
+            `<th rowspan="2">${escapeHtml(dimTitles[state.temporalDimension] || 'Descrição')}</th>`,
+            ...periods.map(p => `<th colspan="${colSpanPerPeriod}">${escapeHtml(p.label)}</th>`),
+            `<th colspan="${colSpanPerPeriod}">Total Período</th>`,
+            `<th colspan="${colSpanPerPeriod}">Média</th>`,
+            '<th rowspan="2">% Rede</th>',
+            `<th rowspan="2">Variação (${escapeHtml(multi.basePeriodKey || '—')} → ${escapeHtml(multi.lastPeriodKey || '—')})</th>`
+        ].join('');
+
+        const subColsHtml = () => `${showQtd ? '<th>Qtd.</th>' : ''}${showVal ? '<th>Valor (R$)</th>' : ''}`;
+        const headerRow2 = [
+            ...periods.map(() => subColsHtml()),
+            subColsHtml(),
+            subColsHtml()
+        ].join('');
+
+        const renderCells = (cellObj) => {
+            const c = cellObj || { qtd: 0, valor: 0 };
+            return `${showQtd ? `<td class="text-right">${escapeHtml(fmtNum(c.qtd))}</td>` : ''}` +
+                   `${showVal ? `<td class="text-right">${escapeHtml(fmtMoeda(c.valor))}</td>` : ''}`;
+        };
+
+        const t = multi.totals || {};
+        const totalRowHtml = `
+            <tr class="comp-temporal-total-row">
+                <td>Total da Rede (${fmtNum(rows.length)} itens exibidos)</td>
+                ${periods.map(p => renderCells((t.cells || {})[p.key])).join('')}
+                ${renderCells({ qtd: t.totalQtd, valor: t.totalValor })}
+                ${renderCells({ qtd: t.mediaQtd, valor: t.mediaValor })}
+                <td class="text-right">100,0%</td>
+                <td class="text-right">${periods.length >= 2 ? formatMultiDeltaBadge({ deltaValorAbs: t.deltaValorAbs, deltaValorPct: t.deltaValorPct, deltaQtdAbs: t.deltaQtdAbs, deltaQtdPct: t.deltaQtdPct }, mode) : '—'}</td>
+            </tr>
         `;
 
-        container.innerHTML =
-            buildTable('Variação por Unidade', temporal.porUnidade || [], 'unit') +
-            buildTable(state.nivel === 'grupo' ? 'Variação por Grupo SIGTAP' : 'Variação por Subgrupo SIGTAP', temporal.porSubgrupo || [], 'sub');
+        const MAX_ROWS = 150;
+        const visibleRows = rows.slice(0, MAX_ROWS);
+        const bodyRowsHtml = visibleRows.length === 0
+            ? `<tr><td colspan="${periods.length * colSpanPerPeriod + colSpanPerPeriod * 2 + 3}" style="text-align:center;padding:1.25rem;color:#64748b;">Nenhum item encontrado para os filtros aplicados.</td></tr>`
+            : visibleRows.map(r => {
+                const label = (state.temporalDimension === 'unidade')
+                    ? escapeHtml(r.nome)
+                    : `<span class="table-code">${escapeHtml(r.codigo)}</span> — ${escapeHtml(r.nome)}`;
+                const zeradoTag = r.zeradoUltimoPeriodo ? '<span class="comp-zerado-tag">Zerado</span>' : '';
+                return `<tr>
+                    <td>${label}${zeradoTag}</td>
+                    ${periods.map(p => renderCells(r.cells[p.key])).join('')}
+                    ${renderCells({ qtd: r.totalQtd, valor: r.totalValor })}
+                    ${renderCells({ qtd: r.mediaQtd, valor: r.mediaValor })}
+                    <td class="text-right">${escapeHtml(fmtPct(r.pctParticipacao))}</td>
+                    <td class="text-right">${periods.length >= 2 ? formatMultiDeltaBadge(r, mode) : '—'}</td>
+                </tr>`;
+            }).join('');
+
+        const truncatedNotice = rows.length > MAX_ROWS
+            ? `<div style="padding:0.55rem 1rem;font-size:0.76rem;color:#64748b;background:#f8fafc;border-top:1px solid #e2e8f0;">Exibindo os primeiros ${MAX_ROWS} de ${rows.length} itens. Use a busca acima para localizar um item específico.</div>`
+            : '';
+
+        container.innerHTML = `
+            <table class="comp-temporal-table">
+                <thead>
+                    <tr>${headerRow1}</tr>
+                    <tr>${headerRow2}</tr>
+                </thead>
+                <tbody>
+                    ${totalRowHtml}
+                    ${bodyRowsHtml}
+                </tbody>
+            </table>
+            ${truncatedNotice}
+        `;
     }
 
     function render(data) {
@@ -705,7 +906,7 @@
         renderChartSubgrupoStacked(snapshot.matriz);
         createChart('chartCompTemporal', buildChartTemporalConfig(snapshot.temporal));
         renderMatrizTable(snapshot.matriz);
-        renderTemporalTables(snapshot.temporal);
+        renderTemporalMultiBlock(baseData);
     }
 
     const SLIDE_TITLES = [
@@ -1136,6 +1337,7 @@
         closePresentationMode,
         nextSlide,
         prevSlide,
+        setTemporalDimension,
         exportPDF,
         exportExcel,
         getState: () => ({ ...state })

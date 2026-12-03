@@ -504,6 +504,258 @@
         };
     }
 
+    function resolvePeriodBucket(cmp, mesFallback, granularity = 'mensal') {
+        const raw = String(cmp || '').trim();
+        const parts = raw.split('/');
+        let mesNum = 0;
+        let anoNum = 0;
+        if (parts.length === 2) {
+            const mesRaw = parts[0].toUpperCase();
+            mesNum = MONTH_MAP[mesRaw] || parseInt(mesRaw, 10) || 0;
+            anoNum = parseInt(parts[1], 10) || 0;
+        } else if (mesFallback) {
+            mesNum = parseInt(String(mesFallback), 10) || 0;
+        }
+        if (!mesNum || !anoNum) {
+            return { key: raw || 'SEM_CMP', label: raw || 'Sem Comp.', sortVal: 0 };
+        }
+        const mm = String(mesNum).padStart(2, '0');
+        if (granularity === 'quadrimestre') {
+            const q = mesNum <= 4 ? 1 : (mesNum <= 8 ? 2 : 3);
+            const range = q === 1 ? 'Jan–Abr' : (q === 2 ? 'Mai–Ago' : 'Set–Dez');
+            return { key: `${anoNum}-Q${q}`, label: `${q}º Quad/${anoNum} (${range})`, sortVal: anoNum * 100 + q };
+        }
+        if (granularity === 'semestre') {
+            const s = mesNum <= 6 ? 1 : 2;
+            const range = s === 1 ? 'Jan–Jun' : 'Jul–Dez';
+            return { key: `${anoNum}-S${s}`, label: `${s}º Sem/${anoNum} (${range})`, sortVal: anoNum * 100 + s };
+        }
+        return { key: `${mm}/${anoNum}`, label: `${mm}/${anoNum}`, sortVal: anoNum * 100 + mesNum };
+    }
+
+    function resolveDimensionItem(l, dimension, nivel) {
+        if (dimension === 'unidade') {
+            return {
+                key: String(l.uId),
+                id: l.uId,
+                codigo: l.uCnes || String(l.uId),
+                nome: l.uNome || `Unidade ${l.uId}`
+            };
+        }
+        if (dimension === 'subgrupo') {
+            const gs = resolveGrupoSubgrupo(l.proc);
+            const cod = nivel === 'grupo' ? gs.grupoCod : gs.subgrupoCod;
+            const nome = nivel === 'grupo' ? gs.grupoNome : gs.subgrupoNome;
+            return { key: cod, id: cod, codigo: cod, nome };
+        }
+        if (dimension === 'procedimento') {
+            const gs = resolveGrupoSubgrupo(l.proc);
+            if (gs.cleanCode.length !== 10 && !l.proc) return null;
+            if (gs.cleanCode.length === 6 && !l.cbo) return null; // CBO-only legacy token
+            const key = gs.cleanCode || String(l.proc);
+            return { key, id: key, codigo: String(l.proc || key), nome: gs.procNome };
+        }
+        if (dimension === 'cbo') {
+            const rawCbo = String(l.cbo || '').trim();
+            const candidate = rawCbo || (String(l.proc || '').trim().match(/^[a-zA-Z0-9]{6}$/) ? String(l.proc).trim() : '');
+            if (!candidate) return null;
+            const cboDict = root.CBO_DICTIONARY || {};
+            return {
+                key: candidate,
+                id: candidate,
+                codigo: candidate,
+                nome: cboDict[candidate] || `CBO ${candidate}`
+            };
+        }
+        return null;
+    }
+
+    function resolveValueAndQtyFields(valueKind) {
+        if (valueKind === 'valApresentado') return { valField: 'valApresentado', qtdField: 'qtdApresentada' };
+        if (valueKind === 'valGlosado') return { valField: 'valGlosado', qtdField: 'qtdGlosada' };
+        return { valField: 'valAprovado', qtdField: 'qtdAprovada' };
+    }
+
+    /**
+     * Variação Temporal multi-período (Mensal, Quadrimestre, Semestre) com exibição Financeira + Quantitativa.
+     */
+    function buildVariacaoTemporalMultiPeriodo(data, options = {}) {
+        const src = data || {};
+        const granularity = ['mensal', 'quadrimestre', 'semestre'].includes(options.granularity)
+            ? options.granularity
+            : 'mensal';
+        const dimension = ['unidade', 'subgrupo', 'procedimento', 'cbo'].includes(options.dimension)
+            ? options.dimension
+            : 'unidade';
+        const nivel = options.nivel === 'grupo' ? 'grupo' : 'subgrupo';
+        const compareMode = options.compareMode === 'ultimo_vs_primeiro' ? 'ultimo_vs_primeiro' : 'ultimo_vs_anterior';
+        const { valField, qtdField } = resolveValueAndQtyFields(options.valueKind || options.metric);
+
+        const rawLinhas = Array.isArray(src.linhas) ? filterLinhas(src.linhas, options) : [];
+        if (rawLinhas.length === 0) {
+            return {
+                hasDetailedLines: false,
+                granularity,
+                dimension,
+                compareMode,
+                availablePeriods: [],
+                periods: [],
+                rows: [],
+                totals: {
+                    cells: {},
+                    totalValor: 0,
+                    totalQtd: 0,
+                    deltaValorAbs: 0,
+                    deltaValorPct: 0,
+                    deltaQtdAbs: 0,
+                    deltaQtdPct: 0
+                }
+            };
+        }
+
+        const periodMetaMap = new Map();
+        const itemMap = new Map();
+
+        rawLinhas.forEach(l => {
+            const bucket = resolvePeriodBucket(l.cmp, l.mes, granularity);
+            if (!periodMetaMap.has(bucket.key)) {
+                periodMetaMap.set(bucket.key, bucket);
+            }
+            const dim = resolveDimensionItem(l, dimension, nivel);
+            if (!dim) return;
+
+            if (!itemMap.has(dim.key)) {
+                itemMap.set(dim.key, {
+                    id: dim.id,
+                    codigo: dim.codigo,
+                    nome: dim.nome,
+                    cellsMap: new Map()
+                });
+            }
+            const item = itemMap.get(dim.key);
+            if (!item.cellsMap.has(bucket.key)) {
+                item.cellsMap.set(bucket.key, { valor: 0, qtd: 0 });
+            }
+            const cell = item.cellsMap.get(bucket.key);
+            cell.valor += Number(l[valField]) || 0;
+            cell.qtd += Number(l[qtdField]) || 0;
+        });
+
+        const availablePeriods = Array.from(periodMetaMap.values())
+            .sort((a, b) => a.sortVal - b.sortVal || a.key.localeCompare(b.key));
+
+        const selectedSet = (Array.isArray(options.selectedPeriods) && options.selectedPeriods.length > 0)
+            ? new Set(options.selectedPeriods.map(String))
+            : null;
+        const periods = selectedSet
+            ? availablePeriods.filter(p => selectedSet.has(p.key))
+            : availablePeriods;
+
+        const baseKey = periods.length >= 2
+            ? (compareMode === 'ultimo_vs_primeiro' ? periods[0].key : periods[periods.length - 2].key)
+            : (periods[0] ? periods[0].key : '');
+        const lastKey = periods.length >= 1 ? periods[periods.length - 1].key : '';
+
+        const totalCells = {};
+        periods.forEach(p => { totalCells[p.key] = { valor: 0, qtd: 0 }; });
+        let grandTotalValor = 0;
+        let grandTotalQtd = 0;
+
+        const rows = Array.from(itemMap.values()).map(item => {
+            const cells = {};
+            let totalValor = 0;
+            let totalQtd = 0;
+            let priorSumValor = 0;
+            let priorSumQtd = 0;
+
+            periods.forEach((p, idx) => {
+                const raw = item.cellsMap.get(p.key) || { valor: 0, qtd: 0 };
+                const val = round2(raw.valor);
+                const qtd = Math.round(raw.qtd || 0);
+                cells[p.key] = { valor: val, qtd };
+                totalValor += val;
+                totalQtd += qtd;
+                totalCells[p.key].valor += val;
+                totalCells[p.key].qtd += qtd;
+                if (idx < periods.length - 1) {
+                    priorSumValor += val;
+                    priorSumQtd += qtd;
+                }
+            });
+
+            totalValor = round2(totalValor);
+            grandTotalValor += totalValor;
+            grandTotalQtd += totalQtd;
+
+            const baseCell = (baseKey && cells[baseKey]) || { valor: 0, qtd: 0 };
+            const lastCell = (lastKey && cells[lastKey]) || { valor: 0, qtd: 0 };
+            const dVal = periods.length >= 2 ? computeDelta(baseCell.valor, lastCell.valor) : { deltaAbs: 0, deltaPct: 0, novo: false };
+            const dQtd = periods.length >= 2 ? computeDelta(baseCell.qtd, lastCell.qtd) : { deltaAbs: 0, deltaPct: 0, novo: false };
+
+            const zeradoUltimoPeriodo = periods.length >= 2 &&
+                lastCell.valor === 0 &&
+                lastCell.qtd === 0 &&
+                (priorSumValor > 0 || priorSumQtd > 0);
+            const novoNoUltimoPeriodo = periods.length >= 2 &&
+                baseCell.valor === 0 &&
+                baseCell.qtd === 0 &&
+                (lastCell.valor > 0 || lastCell.qtd > 0);
+
+            return {
+                id: item.id,
+                codigo: item.codigo,
+                nome: item.nome,
+                cells,
+                totalValor,
+                totalQtd,
+                mediaValor: periods.length > 0 ? round2(totalValor / periods.length) : 0,
+                mediaQtd: periods.length > 0 ? Math.round(totalQtd / periods.length) : 0,
+                pctParticipacao: 0,
+                deltaValorAbs: dVal.deltaAbs,
+                deltaValorPct: dVal.deltaPct,
+                deltaQtdAbs: Math.round(dQtd.deltaAbs),
+                deltaQtdPct: dQtd.deltaPct,
+                zeradoUltimoPeriodo,
+                novoNoUltimoPeriodo
+            };
+        }).filter(r => r.totalValor > 0 || r.totalQtd > 0);
+
+        grandTotalValor = round2(grandTotalValor);
+        rows.forEach(r => {
+            r.pctParticipacao = grandTotalValor > 0 ? round2((r.totalValor / grandTotalValor) * 100) : 0;
+        });
+        rows.sort((a, b) => b.totalValor - a.totalValor || b.totalQtd - a.totalQtd);
+
+        periods.forEach(p => { totalCells[p.key].valor = round2(totalCells[p.key].valor); });
+        const totBase = (baseKey && totalCells[baseKey]) || { valor: 0, qtd: 0 };
+        const totLast = (lastKey && totalCells[lastKey]) || { valor: 0, qtd: 0 };
+        const totDVal = periods.length >= 2 ? computeDelta(totBase.valor, totLast.valor) : { deltaAbs: 0, deltaPct: 0 };
+        const totDQtd = periods.length >= 2 ? computeDelta(totBase.qtd, totLast.qtd) : { deltaAbs: 0, deltaPct: 0 };
+
+        return {
+            hasDetailedLines: true,
+            granularity,
+            dimension,
+            compareMode,
+            basePeriodKey: baseKey,
+            lastPeriodKey: lastKey,
+            availablePeriods,
+            periods,
+            rows,
+            totals: {
+                cells: totalCells,
+                totalValor: grandTotalValor,
+                totalQtd: grandTotalQtd,
+                mediaValor: periods.length > 0 ? round2(grandTotalValor / periods.length) : 0,
+                mediaQtd: periods.length > 0 ? Math.round(grandTotalQtd / periods.length) : 0,
+                deltaValorAbs: totDVal.deltaAbs,
+                deltaValorPct: totDVal.deltaPct,
+                deltaQtdAbs: Math.round(totDQtd.deltaAbs),
+                deltaQtdPct: totDQtd.deltaPct
+            }
+        };
+    }
+
     /**
      * Extrai destaques automáticos para orientar decisões na Secretaria de Saúde.
      */
@@ -615,6 +867,7 @@
         buildMatrizUnidadeSubgrupo,
         listCompetenciasOrdenadas,
         buildComparativoTemporal,
+        buildVariacaoTemporalMultiPeriodo,
         buildInsightsGerenciais,
         compactMatrizTopColumns,
         buildComparativosSnapshot

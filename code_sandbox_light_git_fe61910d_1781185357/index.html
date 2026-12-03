@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ARGOS - Monitoramento Inteligente. Gestão Eficiente</title>
     <link rel="icon" type="image/png" href="img/favicon.png">
-    <link rel="stylesheet" href="css/style.css?v=20261203j">
+    <link rel="stylesheet" href="css/style.css?v=20261203k">
     <link rel="stylesheet" href="css/fns-module.css">
     <link rel="stylesheet" href="css/boletim-executivo.css">
     <link rel="stylesheet" href="css/cnes-module.css?v=20260918_escopo_efetivos">
@@ -1319,12 +1319,74 @@
             <!-- Faixa de Insights Automáticos -->
             <div class="comp-insights-strip" id="compInsightsStrip"></div>
 
-            <!-- Variação Temporal por Unidade e por Subgrupo -->
-            <div class="table-container" style="margin-top: 1.25rem;">
-                <div class="table-header-bar">
-                    <span><i class="fas fa-exchange-alt"></i> Variação Temporal por Unidade e por Subgrupo</span>
+            <!-- Variação Temporal em Largura Total -->
+            <div class="table-container comp-temporal-card" style="margin-top: 1.25rem;">
+                <div class="table-header-bar comp-temporal-header">
+                    <div class="comp-temporal-title-wrap">
+                        <span id="compTemporalHeaderTitle"><i class="fas fa-exchange-alt"></i> Variação Temporal</span>
+                        <small class="comp-temporal-subtitle">Comparativo multi-período (Meses, Quadrimestres e Semestres) · Visão Financeira + Quantitativa</small>
+                    </div>
+                    <div class="comp-temporal-tabs" role="tablist">
+                        <button type="button" id="compTemporalTabUnidade" class="comp-tab-btn active" data-dimension="unidade">Por Unidade</button>
+                        <button type="button" id="compTemporalTabSubgrupo" class="comp-tab-btn" data-dimension="subgrupo">Por Subgrupo SIGTAP</button>
+                        <button type="button" id="compTemporalTabProcedimento" class="comp-tab-btn" data-dimension="procedimento">Por Procedimento</button>
+                        <button type="button" id="compTemporalTabCbo" class="comp-tab-btn" data-dimension="cbo">Por CBO</button>
+                    </div>
                 </div>
-                <div id="compTemporalTableContainer" class="comp-temporal-grid"></div>
+
+                <div class="comp-temporal-controls">
+                    <div class="comp-control-group">
+                        <label for="compTemporalGranularity">Agrupamento</label>
+                        <select id="compTemporalGranularity" class="comp-select">
+                            <option value="mensal" selected>Meses</option>
+                            <option value="quadrimestre">Quadrimestres (SUS/RDQA)</option>
+                            <option value="semestre">Semestres</option>
+                        </select>
+                    </div>
+                    <div class="comp-control-group">
+                        <label for="compTemporalDisplayMode">Exibição</label>
+                        <select id="compTemporalDisplayMode" class="comp-select">
+                            <option value="both" selected>Financeiro + Quantitativo (R$ e Qtd.)</option>
+                            <option value="val">Somente Financeiro (R$)</option>
+                            <option value="qtd">Somente Quantitativo (Qtd.)</option>
+                        </select>
+                    </div>
+                    <div class="comp-control-group">
+                        <label for="compTemporalCompareMode">Base da Variação (Δ)</label>
+                        <select id="compTemporalCompareMode" class="comp-select">
+                            <option value="ultimo_vs_anterior" selected>Último vs Anterior</option>
+                            <option value="ultimo_vs_primeiro">Último vs 1º Período</option>
+                        </select>
+                    </div>
+                    <div class="comp-control-group">
+                        <label for="compTemporalSort">Ordenar por</label>
+                        <select id="compTemporalSort" class="comp-select">
+                            <option value="total_desc" selected>Maior Valor Total</option>
+                            <option value="delta_up">Maior Crescimento (Δ R$)</option>
+                            <option value="delta_down">Maior Queda (Δ R$)</option>
+                            <option value="qtd_desc">Maior Quantidade</option>
+                        </select>
+                    </div>
+                    <div class="comp-control-group">
+                        <label for="compTemporalSearch">Buscar</label>
+                        <input type="text" id="compTemporalSearch" class="comp-select" placeholder="Código ou descrição...">
+                    </div>
+                    <div class="comp-control-group comp-control-end">
+                        <label>Alertas</label>
+                        <button type="button" id="btnCompTemporalZerados" class="comp-btn-zerados" title="Filtrar itens que produziram antes e zeraram no último período">
+                            <i class="fas fa-exclamation-circle"></i>
+                            <span>Zerados no último</span>
+                            <strong id="compTemporalZeradosCount">0</strong>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="comp-periods-bar">
+                    <span class="comp-periods-label"><i class="fas fa-calendar-alt"></i> Períodos na tabela:</span>
+                    <div id="compTemporalPeriodsChips" class="comp-period-chips"></div>
+                </div>
+
+                <div id="compTemporalTableContainer" class="comp-matrix-scroll"></div>
             </div>
 
             <!-- Matriz Heatmap Interativa: Unidade x Subgrupo -->
@@ -3754,8 +3816,8 @@
     <script src="js/malha-fina-engine.js"></script>
     <script src="js/download-sistema-module.js"></script>
     <script src="js/radar-blog.js"></script>
-    <script src="js/comparativos-engine.js?v=20261203b"></script>
-    <script src="js/comparativos-module.js?v=20261203b"></script>
+    <script src="js/comparativos-engine.js?v=20261203c"></script>
+    <script src="js/comparativos-module.js?v=20261203c"></script>
 
     <!-- Script Principal da Aplicação -->
     <script src="js/app.js?v=20261203k"></script>

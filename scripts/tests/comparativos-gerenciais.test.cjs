@@ -318,6 +318,9 @@ function loadComparativosModule() {
         'compKpiUnidades', 'compKpiSubgrupos', 'compKpiValAprovado', 'compKpiQtdAprovada',
         'compKpiValGlosado', 'compKpiPctAprovacao', 'compKpiDeltaTemporal', 'compKpiDeltaPeriodo',
         'compInsightsStrip', 'btnCompMatrixVal', 'btnCompMatrixPct', 'compMatrizContainer', 'compTemporalTableContainer',
+        'compTemporalTabUnidade', 'compTemporalTabSubgrupo', 'compTemporalTabProcedimento', 'compTemporalTabCbo',
+        'compTemporalGranularity', 'compTemporalPeriodsChips', 'compTemporalDisplayMode',
+        'compTemporalCompareMode', 'compTemporalSearch', 'compTemporalSort', 'btnCompTemporalZerados',
         'modalComparativoDrilldown', 'compDrilldownTitle', 'compDrilldownSubtitle', 'compDrilldownBody',
         'btnCloseCompDrilldown', 'btnCompApresentacao', 'btnCompExportPDF', 'btnCompExportExcel',
         'comparativosPresentationOverlay', 'compPresHeaderTitle', 'compPresHeaderMeta',
@@ -519,5 +522,112 @@ test('ComparativosModule.exportPDF e exportExcel geram relatorio paisagem e past
     assert.match(headerRowStr, /0205/);
     assert.equal(downloads.length, 1);
     assert.match(downloads[0], /\.xlsx$/);
+});
+
+test('ComparativosEngine.buildVariacaoTemporalMultiPeriodo agrupa meses, quadrimestres e semestres para Unidade, Subgrupo, Procedimento e CBO', () => {
+    const engine = loadComparativosEngine();
+    const datasetMultiPeriodo = {
+        municipio: 'BACABAL',
+        uf: 'MA',
+        linhas: [
+            // Q1 / S1 (01/2026 e 02/2026)
+            { uId: 'u_1', uCnes: '100', uNome: 'HOSPITAL MUNICIPAL', proc: '030101007-2', cbo: '225125', mes: '01', cmp: '01/2026', qtdApresentada: 10, qtdAprovada: 10, qtdGlosada: 0, valApresentado: 100, valAprovado: 100, valGlosado: 0 },
+            { uId: 'u_2', uCnes: '200', uNome: 'POLICLINICA', proc: '020201027-9', cbo: '223505', mes: '01', cmp: '01/2026', qtdApresentada: 20, qtdAprovada: 20, qtdGlosada: 0, valApresentado: 200, valAprovado: 200, valGlosado: 0 },
+            { uId: 'u_1', uCnes: '100', uNome: 'HOSPITAL MUNICIPAL', proc: '030101007-2', cbo: '225125', mes: '02', cmp: '02/2026', qtdApresentada: 15, qtdAprovada: 15, qtdGlosada: 0, valApresentado: 150, valAprovado: 150, valGlosado: 0 },
+            // Q2 / S1 (05/2026) -> u_2 caiu para zero!
+            { uId: 'u_1', uCnes: '100', uNome: 'HOSPITAL MUNICIPAL', proc: '030101007-2', cbo: '225125', mes: '05', cmp: '05/2026', qtdApresentada: 40, qtdAprovada: 40, qtdGlosada: 0, valApresentado: 400, valAprovado: 400, valGlosado: 0 },
+            // Q3 / S2 (09/2026) -> u_1 e novo procedimento 020502004-6
+            { uId: 'u_1', uCnes: '100', uNome: 'HOSPITAL MUNICIPAL', proc: '020502004-6', cbo: '225125', mes: '09', cmp: '09/2026', qtdApresentada: 10, qtdAprovada: 10, qtdGlosada: 0, valApresentado: 300, valAprovado: 300, valGlosado: 0 }
+        ]
+    };
+
+    // 1) Mensal por Unidade (com ultimo_vs_anterior e ultimo_vs_primeiro)
+    const mensal = engine.buildVariacaoTemporalMultiPeriodo(datasetMultiPeriodo, {
+        granularity: 'mensal',
+        dimension: 'unidade',
+        compareMode: 'ultimo_vs_primeiro'
+    });
+    assert.deepEqual(Array.from(mensal.periods.map(p => p.key)), ['01/2026', '02/2026', '05/2026', '09/2026']);
+    const u1Mensal = mensal.rows.find(r => r.id === 'u_1');
+    const u2Mensal = mensal.rows.find(r => r.id === 'u_2');
+    assert.equal(u1Mensal.totalValor, 950);
+    assert.equal(u1Mensal.totalQtd, 75);
+    assert.equal(u1Mensal.deltaValorAbs, 200); // 300 (09/2026) - 100 (01/2026)
+    assert.equal(u1Mensal.deltaQtdAbs, 0);    // 10 - 10
+    assert.equal(u2Mensal.zeradoUltimoPeriodo, true);
+    assert.equal(mensal.totals.totalValor, 1150);
+    assert.equal(mensal.totals.totalQtd, 95);
+
+    // 2) Quadrimestres (Q1, Q2, Q3)
+    const quad = engine.buildVariacaoTemporalMultiPeriodo(datasetMultiPeriodo, {
+        granularity: 'quadrimestre',
+        dimension: 'unidade'
+    });
+    assert.deepEqual(Array.from(quad.periods.map(p => p.key)), ['2026-Q1', '2026-Q2', '2026-Q3']);
+    const u1Quad = quad.rows.find(r => r.id === 'u_1');
+    assert.equal(u1Quad.cells['2026-Q1'].valor, 250);
+    assert.equal(u1Quad.cells['2026-Q1'].qtd, 25);
+    assert.equal(u1Quad.cells['2026-Q2'].valor, 400);
+    assert.equal(u1Quad.cells['2026-Q3'].valor, 300);
+
+    // 3) Semestres (S1, S2) por Procedimento e CBO
+    const semProc = engine.buildVariacaoTemporalMultiPeriodo(datasetMultiPeriodo, {
+        granularity: 'semestre',
+        dimension: 'procedimento'
+    });
+    assert.deepEqual(Array.from(semProc.periods.map(p => p.key)), ['2026-S1', '2026-S2']);
+    const pUsg = semProc.rows.find(r => r.codigo.replace(/\D/g, '') === '0205020046');
+    assert.equal(pUsg.novoNoUltimoPeriodo, true);
+    assert.equal(pUsg.cells['2026-S2'].valor, 300);
+    assert.equal(pUsg.cells['2026-S2'].qtd, 10);
+
+    const semCbo = engine.buildVariacaoTemporalMultiPeriodo(datasetMultiPeriodo, {
+        granularity: 'semestre',
+        dimension: 'cbo'
+    });
+    assert.equal(semCbo.rows.some(r => r.codigo === '225125'), true);
+});
+
+test('ComparativosModule exibe bloco Variacao Temporal em largura total com 4 abas, quadrimestres/semestres, R$+Qtd e filtro de zerados', () => {
+    const html = fs.readFileSync(
+        path.join(__dirname, '../../code_sandbox_light_git_fe61910d_1781185357/index.html'),
+        'utf8'
+    );
+    assert.match(html, /id="compTemporalTabUnidade"/);
+    assert.match(html, /id="compTemporalTabSubgrupo"/);
+    assert.match(html, /id="compTemporalTabProcedimento"/);
+    assert.match(html, /id="compTemporalTabCbo"/);
+    assert.match(html, /id="compTemporalGranularity"/);
+    assert.match(html, /id="compTemporalPeriodsChips"/);
+    assert.match(html, /id="compTemporalDisplayMode"/);
+    assert.match(html, /id="compTemporalSearch"/);
+    assert.match(html, /id="btnCompTemporalZerados"/);
+    assert.doesNotMatch(html, /id="compTemporalTableContainer" class="comp-temporal-grid"/);
+
+    const { mod, elMap } = loadComparativosModule();
+    elMap.get('compTemporalGranularity').value = 'mensal';
+    elMap.get('compTemporalDisplayMode').value = 'both';
+    elMap.get('compTemporalCompareMode').value = 'ultimo_vs_anterior';
+    elMap.get('compTemporalSort').value = 'total_desc';
+
+    mod.init();
+    mod.render(SAMPLE_DATA_MULTI_CMP);
+
+    const tableHtml = elMap.get('compTemporalTableContainer').innerHTML;
+    assert.match(tableHtml, /Total da Rede/);
+    assert.match(tableHtml, /% Rede/);
+    assert.match(tableHtml, /Qtd\./);
+    assert.match(tableHtml, /Valor \(R\$\)/);
+    assert.match(tableHtml, /HOSPITAL MUNICIPAL/);
+
+    // Alternar para aba Procedimento
+    assert.equal(typeof mod.setTemporalDimension, 'function');
+    mod.setTemporalDimension('procedimento');
+    assert.match(elMap.get('compTemporalTableContainer').innerHTML, /CONSULTA MEDICA/);
+
+    // Alternar para quadrimestre
+    elMap.get('compTemporalGranularity').value = 'quadrimestre';
+    elMap.get('compTemporalGranularity').dispatchEvent({ type: 'change', target: elMap.get('compTemporalGranularity') });
+    assert.match(elMap.get('compTemporalTableContainer').innerHTML, /1º Quad\/2026/);
 });
 
