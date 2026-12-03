@@ -574,13 +574,9 @@
         createChart('chartCompSubgrupoStacked', buildChartSubgrupoStackedConfig(matriz));
     }
 
-    function renderMatrizTable(matriz) {
-        const container = $('compMatrizContainer');
-        if (!container) return;
-
+    function buildMatrizHtml(matriz) {
         if (!matriz || !matriz.hasDetailedLines || (matriz.rows || []).length === 0) {
-            container.innerHTML = '<div style="padding:1.25rem;color:#64748b;">Sem linhas detalhadas suficientes para montar a matriz Unidade × Subgrupo no recorte atual.</div>';
-            return;
+            return '<div style="padding:1.25rem;color:#64748b;">Sem linhas detalhadas suficientes para montar a matriz Unidade × Subgrupo no recorte atual.</div>';
         }
 
         const compact = root.ComparativosEngine.compactMatrizTopColumns(matriz, state.topLimit);
@@ -606,7 +602,7 @@
 
         const totalCols = cols.map(c => `<td style="text-align:right;">${escapeHtml(state.matrixPctMode ? fmtPct(c.pctGeral) : fmtMetric(c.total))}</td>`).join('');
 
-        container.innerHTML = `
+        return `
             <table class="comp-matrix-table">
                 <thead>
                     <tr>
@@ -625,7 +621,12 @@
                 </tbody>
             </table>
         `;
+    }
 
+    function renderMatrizTable(matriz) {
+        const container = $('compMatrizContainer');
+        if (!container) return;
+        container.innerHTML = buildMatrizHtml(matriz);
         container.querySelectorAll('.comp-matrix-cell').forEach(td => {
             td.addEventListener('click', () => {
                 openCellDrilldown(td.dataset.unit, td.dataset.col);
@@ -1179,8 +1180,7 @@
         }
 
         if (slideIdx === 3) {
-            const mat = $('compMatrizContainer');
-            body.innerHTML = `<div class="comp-matrix-scroll" style="background:#fff;padding:1rem;border-radius:10px;border:1px solid #e2e8f0;">${mat ? mat.innerHTML : ''}</div>`;
+            body.innerHTML = `<div class="comp-matrix-scroll" style="background:#fff;padding:1rem;border-radius:10px;border:1px solid #e2e8f0;">${buildMatrizHtml(snapshot.matriz)}</div>`;
             return;
         }
 

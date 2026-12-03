@@ -261,7 +261,8 @@ test('index.html e app.js integram a secao Comparativos Gerenciais e seus contai
     assert.doesNotMatch(html, /id="chartCompTemporal"/);
     assert.doesNotMatch(html, /id="btnCompStackedAbs"/);
     assert.match(html, /id="compTemporalTableContainer"/);
-    assert.match(html, /id="compMatrizContainer"/);
+    assert.doesNotMatch(html, /id="compMatrizContainer"/);
+    assert.doesNotMatch(html, /class="table-container comp-matrix-wrapper"/);
     assert.match(html, /id="modalComparativoDrilldown"/);
     assert.match(html, /id="comparativosPresentationOverlay"/);
     assert.match(html, /js\/comparativos-engine\.js/);
@@ -270,8 +271,7 @@ test('index.html e app.js integram a secao Comparativos Gerenciais e seus contai
 
     const fallbackIdx = html.indexOf('id="compFallbackBanner"');
     const temporalIdx = html.indexOf('id="compTemporalTableContainer"');
-    const matrizIdx = html.indexOf('id="compMatrizContainer"');
-    assert.equal(fallbackIdx > -1 && temporalIdx > fallbackIdx && matrizIdx > temporalIdx, true, 'Variação Temporal deve ser o primeiro bloco apos o banner e antes da Matriz');
+    assert.equal(fallbackIdx > -1 && temporalIdx > fallbackIdx, true, 'Variação Temporal deve ser exibida apos o banner de fallback');
 
     const presMatches = html.match(/id="comparativosPresentationOverlay"/g) || [];
     const drillMatches = html.match(/id="modalComparativoDrilldown"/g) || [];
@@ -317,7 +317,7 @@ function loadComparativosModule() {
     const modSrc = fs.readFileSync(modulePath, 'utf8');
     const ids = [
         'compFallbackBanner',
-        'btnCompMatrixVal', 'btnCompMatrixPct', 'compMatrizContainer', 'compTemporalTableContainer',
+        'compTemporalTableContainer',
         'compTemporalTabUnidade', 'compTemporalTabSubgrupo', 'compTemporalTabProcedimento', 'compTemporalTabCbo',
         'compTemporalGranularity', 'compTemporalPeriodsChips', 'compTemporalDisplayMode',
         'compTemporalCompareMode', 'compTemporalSearch', 'compTemporalSort', 'btnCompTemporalZerados',
@@ -381,14 +381,13 @@ function loadComparativosModule() {
     return { mod: sandbox.ComparativosModule, elMap, chartInstances, sandbox };
 }
 
-test('ComparativosModule renderiza matriz, fallback e controla Modo Apresentacao (slides 1..5)', () => {
+test('ComparativosModule renderiza Variacao Temporal, fallback e controla Modo Apresentacao (slides 1..5)', () => {
     const { mod, elMap } = loadComparativosModule();
     mod.init();
     mod.render(SAMPLE_DATA_MULTI_CMP);
 
     assert.equal(elMap.get('compFallbackBanner').classList.contains('hidden'), true);
-    assert.match(elMap.get('compMatrizContainer').innerHTML, /HOSPITAL MUNICIPAL/);
-    assert.match(elMap.get('compMatrizContainer').innerHTML, /0301/);
+    assert.match(elMap.get('compTemporalTableContainer').innerHTML, /HOSPITAL MUNICIPAL/);
     assert.match(elMap.get('compTemporalTableContainer').innerHTML, /01\/2026/);
 
     // Fallback sem linhas mostra banner
