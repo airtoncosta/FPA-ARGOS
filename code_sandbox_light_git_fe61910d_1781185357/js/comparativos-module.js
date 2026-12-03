@@ -745,7 +745,7 @@
 
         const unitIds = resolveSelectedUnitIds(baseData);
         const subgrupoCodes = state.subgrupoFilter && state.subgrupoFilter !== 'all' ? [state.subgrupoFilter] : [];
-        const multi = engine.buildVariacaoTemporalMultiPeriodo(baseData, {
+        let multi = engine.buildVariacaoTemporalMultiPeriodo(baseData, {
             granularity: state.temporalGranularity,
             dimension: state.temporalDimension,
             nivel: state.nivel,
@@ -755,6 +755,26 @@
             unitIds,
             subgrupoCodes
         });
+
+        const availKeys = new Set((multi.availablePeriods || []).map(p => String(p.key)));
+        const validSelected = (state.temporalSelectedPeriods || []).filter(k => availKeys.has(String(k)));
+        if (validSelected.length === 0 && (multi.availablePeriods || []).length > 0) {
+            state.temporalSelectedPeriods = multi.availablePeriods.slice(-2).map(p => p.key);
+            if (multi.availablePeriods.length > 2) {
+                multi = engine.buildVariacaoTemporalMultiPeriodo(baseData, {
+                    granularity: state.temporalGranularity,
+                    dimension: state.temporalDimension,
+                    nivel: state.nivel,
+                    valueKind: state.metric,
+                    compareMode: state.temporalCompareMode,
+                    selectedPeriods: state.temporalSelectedPeriods,
+                    unitIds,
+                    subgrupoCodes
+                });
+            }
+        } else if (validSelected.length !== (state.temporalSelectedPeriods || []).length) {
+            state.temporalSelectedPeriods = validSelected;
+        }
         state.lastTemporalMulti = multi;
 
         renderTemporalPeriodChips(multi.availablePeriods, state.temporalSelectedPeriods);
@@ -830,9 +850,16 @@
         };
 
         const t = multi.totals || {};
+        const totalLabels = {
+            unidade: `Todas as Unidades (${fmtNum(rows.length)})`,
+            subgrupo: `${state.nivel === 'grupo' ? 'Todos os Grupos' : 'Todos os Subgrupos'} (${fmtNum(rows.length)})`,
+            procedimento: `Todos os Procedimentos (${fmtNum(rows.length)})`,
+            cbo: `Todos os CBOs (${fmtNum(rows.length)})`
+        };
+        const totalRowLabel = totalLabels[state.temporalDimension] || `Total (${fmtNum(rows.length)})`;
         const totalRowHtml = `
             <tr class="comp-temporal-total-row">
-                <td>Total da Rede (${fmtNum(rows.length)} itens exibidos)</td>
+                <td>${escapeHtml(totalRowLabel)}</td>
                 ${periods.map((p, idx) => renderCells((t.cells || {})[p.key], idx % 2 === 0 ? 'comp-period-even' : 'comp-period-odd')).join('')}
                 ${renderCells({ qtd: t.totalQtd, valor: t.totalValor }, 'comp-period-total')}
                 ${renderCells({ qtd: t.mediaQtd, valor: t.mediaValor }, 'comp-period-avg')}

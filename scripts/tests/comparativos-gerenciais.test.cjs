@@ -614,11 +614,30 @@ test('ComparativosModule exibe bloco Variacao Temporal em largura total com 4 ab
     mod.render(SAMPLE_DATA_MULTI_CMP);
 
     const tableHtml = elMap.get('compTemporalTableContainer').innerHTML;
-    assert.match(tableHtml, /Total da Rede/);
+    assert.match(tableHtml, /Todas as Unidades \(2\)/);
     assert.match(tableHtml, /% Rede/);
     assert.match(tableHtml, /Qtd\./);
     assert.match(tableHtml, /Valor \(R\$\)/);
     assert.match(tableHtml, /HOSPITAL MUNICIPAL/);
+
+    // Padrao de selecao dos 2 ultimos meses quando ha >= 3 meses disponiveis
+    const fourMonthsData = {
+        ...SAMPLE_DATA_MULTI_CMP,
+        linhas: [
+            { uId: 'u_1', uCnes: '100', uNome: 'HOSPITAL MUNICIPAL', proc: '030101007-2', cbo: '225125', mes: '01', cmp: '01/2026', qtdApresentada: 10, qtdAprovada: 10, qtdGlosada: 0, valApresentado: 100, valAprovado: 100, valGlosado: 0 },
+            { uId: 'u_1', uCnes: '100', uNome: 'HOSPITAL MUNICIPAL', proc: '030101007-2', cbo: '225125', mes: '02', cmp: '02/2026', qtdApresentada: 10, qtdAprovada: 10, qtdGlosada: 0, valApresentado: 100, valAprovado: 100, valGlosado: 0 },
+            { uId: 'u_1', uCnes: '100', uNome: 'HOSPITAL MUNICIPAL', proc: '030101007-2', cbo: '225125', mes: '03', cmp: '03/2026', qtdApresentada: 10, qtdAprovada: 10, qtdGlosada: 0, valApresentado: 100, valAprovado: 100, valGlosado: 0 },
+            { uId: 'u_1', uCnes: '100', uNome: 'HOSPITAL MUNICIPAL', proc: '030101007-2', cbo: '225125', mes: '04', cmp: '04/2026', qtdApresentada: 10, qtdAprovada: 10, qtdGlosada: 0, valApresentado: 100, valAprovado: 100, valGlosado: 0 }
+        ]
+    };
+    const { mod: mod4, elMap: elMap4 } = loadComparativosModule();
+    mod4.init();
+    mod4.render(fourMonthsData);
+    const fourHtml = elMap4.get('compTemporalTableContainer').innerHTML;
+    assert.doesNotMatch(fourHtml, /01\/2026/);
+    assert.doesNotMatch(fourHtml, /02\/2026/);
+    assert.match(fourHtml, /03\/2026/);
+    assert.match(fourHtml, /04\/2026/);
 
     // Alternar para aba Procedimento
     assert.equal(typeof mod.setTemporalDimension, 'function');
@@ -630,12 +649,14 @@ test('ComparativosModule exibe bloco Variacao Temporal em largura total com 4 ab
     elMap.get('compTemporalGranularity').dispatchEvent({ type: 'change', target: elMap.get('compTemporalGranularity') });
     assert.match(elMap.get('compTemporalTableContainer').innerHTML, /1º Quad\/2026/);
 
-    // Verificar classes de contraste/alternancia de periodos e layout compacto sem estouro horizontal para 2 periodos
+    // Verificar classes de contraste/alternancia de periodos, headerRow2 sem sticky/min-width na coluna 2, e layout compacto
     const cssSrc = fs.readFileSync(
         path.join(__dirname, '../../code_sandbox_light_git_fe61910d_1781185357/css/style.css'),
         'utf8'
     );
     assert.match(cssSrc, /\.comp-temporal-subtitle\s*\{[^}]*rgba\(255,\s*255,\s*255/s);
+    assert.doesNotMatch(cssSrc, /\.comp-temporal-table th:first-child/);
+    assert.match(cssSrc, /\.comp-temporal-table thead tr:first-child th:first-child/);
     assert.match(tableHtml, /comp-temporal-table is-compact/);
     assert.match(tableHtml, /comp-period-even/);
     assert.match(tableHtml, /comp-period-odd/);

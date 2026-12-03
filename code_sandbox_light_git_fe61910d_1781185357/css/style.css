@@ -9265,8 +9265,8 @@ html {
     text-align: center;
 }
 
-.comp-temporal-table th:first-child,
-.comp-temporal-table td:first-child {
+.comp-temporal-table thead tr:first-child th:first-child,
+.comp-temporal-table tbody td:first-child {
     text-align: left;
     position: sticky;
     left: 0;
@@ -9280,10 +9280,15 @@ html {
     font-weight: 600;
 }
 
-.comp-temporal-table.is-compact th:first-child,
-.comp-temporal-table.is-compact td:first-child {
+.comp-temporal-table.is-compact thead tr:first-child th:first-child,
+.comp-temporal-table.is-compact tbody td:first-child {
     min-width: 145px;
     max-width: 205px;
+}
+
+.comp-temporal-table thead tr:nth-child(2) th {
+    text-align: right;
+    font-size: 0.72rem;
 }
 
 /* Alternância visual evidente entre períodos e blocos */
