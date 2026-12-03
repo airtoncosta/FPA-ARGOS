@@ -115,3 +115,132 @@ test('getFilteredData expoe array linhas ja filtrado e retorna [] no fallback le
     assert.equal(Array.isArray(legadoRes.linhas), true);
     assert.equal(legadoRes.linhas.length, 0);
 });
+
+const enginePath = path.join(__dirname, '../../code_sandbox_light_git_fe61910d_1781185357/js/comparativos-engine.js');
+
+function loadComparativosEngine() {
+    const src = fs.readFileSync(enginePath, 'utf8');
+    const sandbox = {
+        console,
+        SIGTAP_SUBGRUPOS: {
+            '0202': 'Diagnóstico em Laboratório Clínico',
+            '0205': 'Diagnóstico por Ultrassonografia',
+            '0301': 'Consultas / Atendimentos / Acompanhamentos'
+        },
+        SIGTAP_TABELA: {
+            '0301010072': { codigo: '0301010072', nome: 'CONSULTA MEDICA EM ATENCAO ESPECIALIZADA', vl_sa: 10, grupo: '03', subgrupo: '01' },
+            '0202010279': { codigo: '0202010279', nome: 'DOSAGEM DE COLESTEROL TOTAL', vl_sa: 1.85, grupo: '02', subgrupo: '02' },
+            '0205020046': { codigo: '0205020046', nome: 'ULTRASSONOGRAFIA ABDOMEN TOTAL', vl_sa: 37.95, grupo: '02', subgrupo: '05' }
+        },
+        getSigtapProcedimento(code) {
+            return this.SIGTAP_TABELA[String(code || '').replace(/\D/g, '')] || null;
+        },
+        classificarStatus: (pct) => ({
+            status: pct >= 95 ? 'EXCELENTE' : (pct >= 80 ? 'BOA' : (pct >= 60 ? 'REGULAR' : 'CRITICA')),
+            label: pct >= 95 ? 'Excelente' : 'Boa',
+            cls: 'ok'
+        })
+    };
+    sandbox.window = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(src, sandbox);
+    return sandbox.ComparativosEngine;
+}
+
+const SAMPLE_DATA_MULTI_CMP = {
+    municipio: 'BACABAL',
+    uf: 'MA',
+    competencia: '01/2026, 02/2026',
+    unidades: [
+        { id: 'u_1', cnes: '100', nome: 'HOSPITAL MUNICIPAL', qtdApresentada: 100, qtdAprovada: 90, qtdGlosada: 10, valApresentado: 1000, valAprovado: 900, valGlosado: 100, pctAprovacaoVal: 90 },
+        { id: 'u_2', cnes: '200', nome: 'POLICLINICA', qtdApresentada: 50, qtdAprovada: 50, qtdGlosada: 0, valApresentado: 500, valAprovado: 500, valGlosado: 0, pctAprovacaoVal: 100 }
+    ],
+    faturamentoMensal: [
+        { mes: '01', nomeMes: '01/2026', competencia: '01/2026', valApresentado: 600, valAprovado: 550, valGlosado: 50, qtdApresentada: 60, qtdAprovada: 55, qtdGlosada: 5 },
+        { mes: '02', nomeMes: '02/2026', competencia: '02/2026', valApresentado: 900, valAprovado: 850, valGlosado: 50, qtdApresentada: 90, qtdAprovada: 85, qtdGlosada: 5 }
+    ],
+    linhas: [
+        // 01/2026
+        { uId: 'u_1', uCnes: '100', uNome: 'HOSPITAL MUNICIPAL', proc: '030101007-2', cbo: '225125', mes: '01', cmp: '01/2026', qtdApresentada: 40, qtdAprovada: 35, qtdGlosada: 5, valApresentado: 400, valAprovado: 350, valGlosado: 50 },
+        { uId: 'u_2', uCnes: '200', uNome: 'POLICLINICA', proc: '020201027-9', cbo: '223505', mes: '01', cmp: '01/2026', qtdApresentada: 20, qtdAprovada: 20, qtdGlosada: 0, valApresentado: 200, valAprovado: 200, valGlosado: 0 },
+        // 02/2026
+        { uId: 'u_1', uCnes: '100', uNome: 'HOSPITAL MUNICIPAL', proc: '030101007-2', cbo: '225125', mes: '02', cmp: '02/2026', qtdApresentada: 30, qtdAprovada: 25, qtdGlosada: 5, valApresentado: 300, valAprovado: 250, valGlosado: 50 },
+        { uId: 'u_1', uCnes: '100', uNome: 'HOSPITAL MUNICIPAL', proc: '020502004-6', cbo: '225125', mes: '02', cmp: '02/2026', qtdApresentada: 30, qtdAprovada: 30, qtdGlosada: 0, valApresentado: 300, valAprovado: 300, valGlosado: 0 },
+        { uId: 'u_2', uCnes: '200', uNome: 'POLICLINICA', proc: '020201027-9', cbo: '223505', mes: '02', cmp: '02/2026', qtdApresentada: 30, qtdAprovada: 30, qtdGlosada: 0, valApresentado: 300, valAprovado: 300, valGlosado: 0 }
+    ]
+};
+
+test('ComparativosEngine.buildComparativoUnidades calcula metricas, ticket medio e respeita filtros locais', () => {
+    const engine = loadComparativosEngine();
+    const res = engine.buildComparativoUnidades(SAMPLE_DATA_MULTI_CMP);
+    assert.equal(res.hasDetailedLines, true);
+    assert.equal(res.unidades.length, 2);
+    assert.equal(res.unidades[0].id, 'u_1');
+    assert.equal(res.unidades[0].valAprovado, 900);
+    assert.equal(res.unidades[0].valGlosado, 100);
+    assert.equal(res.unidades[0].ticketMedio, 10); // 900 / 90
+    assert.equal(Number(res.unidades[0].pctParticipacao.toFixed(2)), 64.29); // 900 / 1400 * 100
+
+    // Filtrar apenas subgrupo 0202
+    const onlyLab = engine.buildComparativoUnidades(SAMPLE_DATA_MULTI_CMP, { subgrupoCodes: ['0202'] });
+    assert.equal(onlyLab.unidades.length, 1);
+    assert.equal(onlyLab.unidades[0].id, 'u_2');
+    assert.equal(onlyLab.unidades[0].valAprovado, 500);
+});
+
+test('ComparativosEngine.buildMatrizUnidadeSubgrupo agrupa por subgrupo e grupo com drill-down e fallback', () => {
+    const engine = loadComparativosEngine();
+    const matSub = engine.buildMatrizUnidadeSubgrupo(SAMPLE_DATA_MULTI_CMP, { nivel: 'subgrupo', metric: 'valAprovado' });
+    assert.equal(matSub.hasDetailedLines, true);
+    assert.equal(matSub.columns.length, 3); // 0301, 0202, 0205
+    assert.equal(matSub.rows.length, 2);
+    assert.equal(matSub.totalGeral, 1400);
+
+    const hospRow = matSub.rows.find(r => r.unidadeId === 'u_1');
+    assert.equal(hospRow.total, 900);
+    assert.equal(hospRow.cells['0301'].valAprovado, 600);
+    assert.equal(hospRow.cells['0301'].procedimentos.length, 1);
+    assert.equal(hospRow.cells['0205'].valAprovado, 300);
+
+    const matGrupo = engine.buildMatrizUnidadeSubgrupo(SAMPLE_DATA_MULTI_CMP, { nivel: 'grupo', metric: 'valAprovado' });
+    assert.equal(matGrupo.columns.length, 2); // grupo 03 e grupo 02
+    const poliGrupoRow = matGrupo.rows.find(r => r.unidadeId === 'u_2');
+    assert.equal(poliGrupoRow.cells['02'].valAprovado, 500);
+
+    // Fallback sem linhas
+    const matFallback = engine.buildMatrizUnidadeSubgrupo({ unidades: SAMPLE_DATA_MULTI_CMP.unidades, linhas: [] });
+    assert.equal(matFallback.hasDetailedLines, false);
+    assert.equal(matFallback.rows.length, 0);
+});
+
+test('ComparativosEngine.buildComparativoTemporal e buildInsightsGerenciais calculam deltas, casos zero e insights', () => {
+    const engine = loadComparativosEngine();
+    const temp = engine.buildComparativoTemporal(SAMPLE_DATA_MULTI_CMP, {
+        compBase: '01/2026',
+        compComparada: '02/2026',
+        nivel: 'subgrupo',
+        metric: 'valAprovado'
+    });
+    assert.deepEqual(Array.from(temp.competencias), ['01/2026', '02/2026']);
+    const hospTemp = temp.porUnidade.find(u => u.id === 'u_1');
+    assert.equal(hospTemp.valBase, 350);
+    assert.equal(hospTemp.valComparada, 550);
+    assert.equal(hospTemp.deltaAbs, 200);
+    assert.equal(Number(hospTemp.deltaPct.toFixed(2)), 57.14);
+
+    // Subgrupo 0205 surgiu em 02/2026 (base = 0)
+    const usgTemp = temp.porSubgrupo.find(s => s.codigo === '0205');
+    assert.equal(usgTemp.valBase, 0);
+    assert.equal(usgTemp.valComparada, 300);
+    assert.equal(usgTemp.deltaPct, null);
+    assert.equal(usgTemp.novo, true);
+
+    const compUnits = engine.buildComparativoUnidades(SAMPLE_DATA_MULTI_CMP);
+    const matSub = engine.buildMatrizUnidadeSubgrupo(SAMPLE_DATA_MULTI_CMP, { nivel: 'subgrupo' });
+    const insights = engine.buildInsightsGerenciais({ comparativoUnidades: compUnits, matriz: matSub, temporal: temp });
+    assert.equal(insights.liderFaturamento.id, 'u_1');
+    assert.equal(insights.maiorGlosa.id, 'u_1');
+    assert.equal(insights.maiorCrescimento.id, 'u_1');
+    assert.equal(insights.subgrupoLider.codigo, '0301');
+});
+
