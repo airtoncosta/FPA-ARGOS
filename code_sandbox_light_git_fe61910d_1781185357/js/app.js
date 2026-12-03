@@ -3919,11 +3919,24 @@ function showToast(msg, type = '') {
     toast._timer = setTimeout(() => toast.classList.add('hidden'), 3500);
 }
 
-function showLoading(msg = 'Carregando...') {
+function getLoadingSubtitle(msg) {
+    const text = String(msg || '').toLowerCase();
+    if (text.includes('município') || text.includes('municipio')) return 'Sincronizando base SIA/SUS e competências';
+    if (text.includes('argos ia') || text.includes('analisando')) return 'Auditando regras SIGTAP e teto financeiro';
+    if (text.includes('pdf')) return 'Compilando tabelas executivas e indicadores';
+    if (text.includes('excel')) return 'Estruturando planilha corporativa oficial';
+    if (text.includes('sia/sus') || text.includes('portaria')) return 'Validando registros na plataforma ARGOS';
+    if (text.includes('logomarca') || text.includes('nuvem') || text.includes('base') || text.includes('competência')) return 'Sincronizando dados na nuvem';
+    return 'Sincronizando plataforma inteligente';
+}
+
+function showLoading(msg = 'Carregando...', sub) {
     const ov = document.getElementById('loadingOverlay');
     const lbl = document.getElementById('loadingMsg');
+    const subEl = document.getElementById('loadingSub');
     if (ov) { ov.classList.remove('hidden'); }
     if (lbl) { lbl.textContent = msg; }
+    if (subEl) { subEl.textContent = sub || getLoadingSubtitle(msg); }
 }
 
 function hideLoading() {

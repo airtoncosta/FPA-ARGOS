@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ARGOS - Monitoramento Inteligente. Gestão Eficiente</title>
     <link rel="icon" type="image/png" href="img/favicon.png">
-    <link rel="stylesheet" href="css/style.css?v=20261202f">
+    <link rel="stylesheet" href="css/style.css?v=20261203i">
     <link rel="stylesheet" href="css/fns-module.css">
     <link rel="stylesheet" href="css/boletim-executivo.css">
     <link rel="stylesheet" href="css/cnes-module.css?v=20260918_escopo_efetivos">
@@ -3426,10 +3426,51 @@
     <div id="toast" class="toast hidden"></div>
 
     <!-- ===== LOADING ===== -->
-    <div id="loadingOverlay" class="loading-overlay hidden">
-        <div class="loading-box">
-            <div class="loading-spinner"></div>
+    <div id="loadingOverlay" class="loading-overlay hidden" role="status" aria-live="polite" aria-busy="true">
+        <div class="loading-hud-card">
+            <div class="loading-hud-topline" aria-hidden="true"></div>
+
+            <!-- Anel Orbital HUD + Olho ARGOS -->
+            <div class="loading-orbital-stage" aria-hidden="true">
+                <div class="loading-orbital-halo"></div>
+
+                <svg class="loading-orbital-rings" viewBox="0 0 100 100" fill="none">
+                    <g class="loading-ring-outer">
+                        <circle cx="50" cy="50" r="46" stroke="rgba(103, 232, 249, 0.22)" stroke-width="1" stroke-dasharray="6 5" />
+                        <path d="M 50 4 A 46 46 0 0 1 92 31" stroke="#22D3EE" stroke-width="2" stroke-linecap="round" />
+                    </g>
+                    <g class="loading-ring-inner">
+                        <circle cx="50" cy="50" r="39" stroke="rgba(56, 189, 248, 0.18)" stroke-width="1" stroke-dasharray="2 6" />
+                        <path d="M 50 89 A 39 39 0 0 1 13 62" stroke="#00E676" stroke-width="1.8" stroke-linecap="round" />
+                    </g>
+                </svg>
+
+                <div class="loading-eye-core">
+                    <div class="loading-eye-scan"></div>
+                    <svg class="loading-eye-svg" viewBox="0 0 64 64" fill="none">
+                        <path d="M9 32C15.5 22.8 23.4 18.8 32 18.8C40.6 18.8 48.5 22.8 55 32C48.5 41.2 40.6 45.2 32 45.2C23.4 45.2 15.5 41.2 9 32Z" stroke="#67E8F9" stroke-width="2" stroke-linejoin="round" fill="rgba(6, 28, 56, 0.75)" />
+                        <path d="M16 32H21M18 28.2L22 29.5M18 35.8L22 34.5" stroke="#22D3EE" stroke-width="1.4" stroke-linecap="round" />
+                        <path d="M48 32H43M46 28.2L42 29.5M46 35.8L42 34.5" stroke="#22D3EE" stroke-width="1.4" stroke-linecap="round" />
+                        <circle cx="15" cy="32" r="1.2" fill="#67E8F9" />
+                        <circle cx="49" cy="32" r="1.2" fill="#67E8F9" />
+                        <circle cx="32" cy="32" r="9.8" stroke="#22D3EE" stroke-width="1.8" stroke-dasharray="3.2 2.2" />
+                        <circle cx="32" cy="32" r="6.4" stroke="#A5F3FC" stroke-width="1.5" />
+                        <circle cx="32" cy="32" r="3.4" fill="#ECFEFF" />
+                    </svg>
+                </div>
+            </div>
+
+            <div class="loading-brand-badge">
+                <span class="loading-brand-dot" aria-hidden="true"></span>
+                <span>ARGOS</span>
+            </div>
+
             <p id="loadingMsg">Processando dados...</p>
+            <p id="loadingSub" class="loading-sub">Sincronizando plataforma inteligente</p>
+
+            <div class="loading-progress-track" aria-hidden="true">
+                <div class="loading-progress-bar"></div>
+            </div>
         </div>
     </div>
 
@@ -3509,7 +3550,7 @@
     <script src="js/radar-blog.js"></script>
 
     <!-- Script Principal da Aplicação -->
-    <script src="js/app.js?v=20261203a"></script>
+    <script src="js/app.js?v=20261203h"></script>
 
     <!-- Script para Comportamento Mobile Premium -->
     <script>
