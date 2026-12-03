@@ -15,6 +15,7 @@
     <link rel="stylesheet" href="css/login-responsive.css?v=20261201h">
     <link rel="stylesheet" href="css/download-sistema.css">
     <link rel="stylesheet" href="css/radar-blog.css">
+    <link rel="stylesheet" href="css/bpa-editor.css?v=20261203g">
     <!-- Font Awesome -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css">
     <!-- Google Fonts -->
@@ -329,6 +330,9 @@
             </li>
             <li class="nav-item" data-section="producoes-bpa">
                 <i class="fas fa-file-medical-alt"></i><span>Produções BPA</span>
+            </li>
+            <li class="nav-item" data-section="editor-bpa">
+                <i class="fas fa-edit"></i><span>Editor BPA</span>
             </li>
             <li class="nav-item" data-section="producao-profissional-cns">
                 <i class="fas fa-id-card-alt"></i><span>Espelho de Produção</span>
@@ -2209,6 +2213,186 @@
             </div>
         </section>
 
+        <!-- ======================== SEÇÃO EDITOR BPA ======================== -->
+        <section id="section-editor-bpa" class="content-section">
+            <div class="section-header" style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:1rem;">
+                <div>
+                    <h2><i class="fas fa-edit"></i> Editor BPA</h2>
+                    <div class="section-badge">Edição Completa BPA-I (351 bytes) &amp; BPA-C • Revisão de Alterações &amp; Exportação .TXT</div>
+                </div>
+            </div>
+
+            <!-- ENTRADA DO ARQUIVO (UPLOAD LOCAL OU PRODUÇÕES BPA) -->
+            <div class="bpa-editor-source-grid">
+                <div class="bpa-editor-card">
+                    <div class="bpa-editor-dropzone" id="editorBpaDropzone">
+                        <div class="bpa-editor-dropzone-info">
+                            <div class="bpa-editor-dropzone-icon">
+                                <i class="fas fa-file-upload"></i>
+                            </div>
+                            <div>
+                                <div style="font-weight:700; color:#0f172a; font-size:0.95rem;">Enviar arquivo BPA (.TXT, .OUT, .SET, .JAN–.DEZ)</div>
+                                <div style="font-size:0.78rem; color:#64748b;">Arraste o arquivo aqui ou clique para selecionar (leitura oficial ISO-8859-1)</div>
+                            </div>
+                        </div>
+                        <button type="button" class="btn-primary" style="flex-shrink:0;">
+                            <i class="fas fa-folder-open"></i> Selecionar Arquivo
+                        </button>
+                        <input type="file" id="editorBpaFileInput" accept=".txt,.out,.set,.jan,.fev,.mar,.abr,.mai,.jun,.jul,.ago,.nov,.dez" style="display:none;">
+                    </div>
+                </div>
+
+                <div class="bpa-editor-card bpa-editor-cloud-box">
+                    <div style="font-weight:700; color:#0f172a; font-size:0.86rem;">
+                        <i class="fas fa-cloud-download-alt" style="color:#0284c7;"></i> Ou abrir de Produções BPA já enviadas
+                    </div>
+                    <div class="bpa-editor-cloud-row">
+                        <select id="editorBpaCloudSelect" class="bpa-editor-select">
+                            <option value="">Carregando produções...</option>
+                        </select>
+                        <button type="button" id="btnEditorBpaLoadCloud" class="btn-secondary" style="white-space:nowrap;">
+                            <i class="fas fa-arrow-right"></i> Abrir
+                        </button>
+                    </div>
+                    <div style="font-size:0.72rem; color:#64748b;">
+                        Lista somente produções das unidades atribuídas ao seu usuário.
+                    </div>
+                </div>
+            </div>
+
+            <!-- ESTADO VAZIO INICIAL -->
+            <div id="editorBpaEmptyState" class="bpa-editor-card" style="text-align:center; padding:2.5rem 1.5rem; color:#64748b;">
+                <i class="fas fa-file-medical" style="font-size:2.4rem; color:#94a3b8; margin-bottom:0.75rem;"></i>
+                <h3 style="margin:0 0 0.4rem; color:#0f172a; font-size:1.05rem;">Nenhum arquivo carregado no Editor BPA</h3>
+                <p style="margin:0; font-size:0.85rem;">Envie um arquivo magnético <strong>.TXT / .OUT</strong> acima ou abra uma produção existente para visualizar, corrigir qualquer campo, revisar as alterações e exportar um novo <strong>.TXT</strong>.</p>
+            </div>
+
+            <!-- WORKSPACE DO EDITOR -->
+            <div id="editorBpaWorkspace" style="display:none;">
+                <div class="bpa-editor-kpis">
+                    <div class="bpa-editor-kpi theme-unit">
+                        <div class="bpa-editor-kpi-content">
+                            <span class="bpa-editor-kpi-label">Unidade / Estabelecimento</span>
+                            <span class="bpa-editor-kpi-value is-unit-name" id="editorKpiUnidade">—</span>
+                            <span class="bpa-editor-kpi-sub" id="editorKpiCnes">CNES: —</span>
+                        </div>
+                        <div class="bpa-editor-kpi-icon"><i class="fas fa-hospital-alt"></i></div>
+                    </div>
+                    <div class="bpa-editor-kpi theme-comp">
+                        <div class="bpa-editor-kpi-content">
+                            <span class="bpa-editor-kpi-label">Competência &amp; Layout</span>
+                            <span class="bpa-editor-kpi-value" id="editorKpiComp">—</span>
+                            <span class="bpa-editor-kpi-sub" id="editorKpiVersao">Versão D05.00</span>
+                        </div>
+                        <div class="bpa-editor-kpi-icon"><i class="fas fa-calendar-check"></i></div>
+                    </div>
+                    <div class="bpa-editor-kpi theme-records">
+                        <div class="bpa-editor-kpi-content">
+                            <span class="bpa-editor-kpi-label">Registros &amp; Folhas</span>
+                            <span class="bpa-editor-kpi-value" id="editorKpiLinhas">0</span>
+                            <span class="bpa-editor-kpi-sub" id="editorKpiFolhas">0 folha(s)</span>
+                        </div>
+                        <div class="bpa-editor-kpi-icon"><i class="fas fa-layer-group"></i></div>
+                    </div>
+                    <div class="bpa-editor-kpi theme-audit is-clickable" id="editorCardErros" title="Clique para filtrar registros com erros">
+                        <div class="bpa-editor-kpi-content">
+                            <span class="bpa-editor-kpi-label">Auditoria do Layout</span>
+                            <span class="bpa-editor-kpi-value" id="editorKpiErros">0 erros</span>
+                            <span class="bpa-editor-kpi-sub" id="editorKpiErrosSub">Validação Módulo 11, Byte 351 e SIGTAP</span>
+                        </div>
+                        <div class="bpa-editor-kpi-icon"><i class="fas fa-shield-alt"></i></div>
+                    </div>
+                    <div class="bpa-editor-kpi theme-edited is-clickable" id="editorCardEditados" title="Clique para filtrar registros editados">
+                        <div class="bpa-editor-kpi-content">
+                            <span class="bpa-editor-kpi-label">Edições Realizadas</span>
+                            <span class="bpa-editor-kpi-value" id="editorKpiEditados">0 reg.</span>
+                            <span class="bpa-editor-kpi-sub" id="editorBpaSelectedCount">0 selecionado(s)</span>
+                        </div>
+                        <div class="bpa-editor-kpi-icon"><i class="fas fa-pen-nib"></i></div>
+                    </div>
+                </div>
+
+                <!-- FILTROS E AÇÕES -->
+                <div class="bpa-editor-card bpa-editor-toolbar">
+                    <div class="bpa-editor-filters-row">
+                        <div class="bpa-editor-filter-item">
+                            <label for="editorBpaFilterFolha">Folha</label>
+                            <select id="editorBpaFilterFolha" class="bpa-editor-select"><option value="">Todas as Folhas</option></select>
+                        </div>
+                        <div class="bpa-editor-filter-item">
+                            <label for="editorBpaFilterProf">Profissional (CNS)</label>
+                            <select id="editorBpaFilterProf" class="bpa-editor-select"><option value="">Todos os Profissionais</option></select>
+                        </div>
+                        <div class="bpa-editor-filter-item">
+                            <label for="editorBpaFilterProc">Procedimento SIGTAP</label>
+                            <select id="editorBpaFilterProc" class="bpa-editor-select"><option value="">Todos os Procedimentos</option></select>
+                        </div>
+                        <div class="bpa-editor-filter-item">
+                            <label for="editorBpaFilterStatus">Status</label>
+                            <select id="editorBpaFilterStatus" class="bpa-editor-select">
+                                <option value="all">Todos os Registros</option>
+                                <option value="warnings">Somente em Alertas</option>
+                                <option value="errors">Somente com Erros</option>
+                                <option value="edited">Edições Realizadas</option>
+                            </select>
+                        </div>
+                        <div class="bpa-editor-filter-item">
+                            <label for="editorBpaSearch">Pesquisar</label>
+                            <input type="text" id="editorBpaSearch" class="bpa-editor-input" placeholder="Paciente, CPF, CNS, folha...">
+                        </div>
+                    </div>
+
+                    <div class="bpa-editor-actions-row">
+                        <div class="bpa-editor-actions-left">
+                            <button type="button" id="btnEditorBpaSelectFiltered" class="btn-secondary">
+                                <i class="fas fa-check-square"></i> Selecionar Filtrados
+                            </button>
+                            <button type="button" id="btnEditorBpaBatch" class="btn-secondary">
+                                <i class="fas fa-layer-group"></i> Editar em Lote
+                            </button>
+                            <button type="button" id="btnEditorBpaRepair" class="btn-secondary" title="Remove acentos/mojibake, realinha CPF deslocado e ajusta byte 351">
+                                <i class="fas fa-magic"></i> Higienizar Layout / CPF / Byte 351
+                            </button>
+                            <button type="button" id="btnEditorBpaRenumber" class="btn-secondary" title="Renumera folhas e sequências respeitando máx 99/folha sem misturar profissional">
+                                <i class="fas fa-sort-numeric-down"></i> Renumerar Folhas (máx 99)
+                            </button>
+                            <button type="button" id="btnEditorBpaRevertAll" class="btn-secondary" style="color:#b91c1c;">
+                                <i class="fas fa-undo"></i> Desfazer Tudo
+                            </button>
+                        </div>
+                        <div class="bpa-editor-actions-right">
+                            <button type="button" id="btnEditorBpaReviewExport" class="bpa-editor-btn-export">
+                                <i class="fas fa-file-export"></i> Revisar Edições e Exportar .TXT
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- TABELA PRINCIPAL -->
+                <div class="bpa-editor-table-wrap">
+                    <table class="bpa-editor-table is-main-grid">
+                        <thead>
+                            <tr>
+                                <th><input type="checkbox" id="editorBpaCheckPage" title="Selecionar página atual"></th>
+                                <th>Linha</th>
+                                <th>Folha / Seq</th>
+                                <th>CNES / Unidade</th>
+                                <th>CNS Profissional</th>
+                                <th>CBO</th>
+                                <th>Procedimento</th>
+                                <th>Paciente</th>
+                                <th>CPF / CNS Pac.</th>
+                                <th>Status</th>
+                                <th>Ações</th>
+                            </tr>
+                        </thead>
+                        <tbody id="editorBpaTbody"></tbody>
+                    </table>
+                </div>
+                <div class="bpa-editor-pagination" id="editorBpaPagination"></div>
+            </div>
+        </section>
+
         <!-- ======================== SEÇÃO ESPELHO DE PRODUÇÃO ======================== -->
         <section id="section-producao-profissional-cns" class="content-section">
             <div class="section-header" style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 1.5rem;">
@@ -3031,6 +3215,126 @@
         </div>
     </div>
 
+    <!-- ===== GAVETA DE EDIÇÃO COMPLETA (39 CAMPOS BPA-I / 10 CAMPOS BPA-C) ===== -->
+    <div id="bpaEditorDrawer" class="bpa-drawer-overlay hidden">
+        <div class="bpa-drawer-panel">
+            <div class="bpa-drawer-header">
+                <h3 id="editorBpaDrawerTitle" style="margin:0; font-size:1rem;"><i class="fas fa-edit"></i> Editar Registro</h3>
+                <button type="button" id="btnCloseEditorBpaDrawer" style="background:rgba(255,255,255,0.18); border:none; color:#fff; width:32px; height:32px; border-radius:8px; cursor:pointer;">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div class="bpa-drawer-body" id="editorBpaDrawerBody"></div>
+            <div class="bpa-drawer-footer">
+                <button type="button" id="btnEditorBpaDrawerRevert" class="btn-secondary" style="color:#b91c1c;">
+                    <i class="fas fa-undo"></i> Restaurar Original da Linha
+                </button>
+                <button type="button" id="btnEditorBpaDrawerDone" class="btn-primary">
+                    <i class="fas fa-check"></i> Concluir Edição da Linha
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== MODAL EDIÇÃO EM LOTE (EDITOR BPA) ===== -->
+    <div id="modalEditorBpaLote" class="modal-overlay hidden">
+        <div class="modal-box modal-medium" style="max-width: 34rem;">
+            <div class="modal-header" style="background: linear-gradient(135deg, #0284c7, #0369a1); color: #fff; display:flex; justify-content:space-between; align-items:center; padding:1rem 1.25rem; border-radius:1rem 1rem 0 0;">
+                <h3 style="margin:0; font-size:1rem;"><i class="fas fa-layer-group"></i> Edição em Lote</h3>
+                <button type="button" id="btnCloseEditorBpaLote" style="background:none; border:none; color:#fff; cursor:pointer; font-size:1rem;"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="modal-body" style="padding:1.25rem;">
+                <div style="display:flex; flex-direction:column; gap:0.75rem;">
+                    <div>
+                        <label for="editorBpaLoteScope" style="display:block; font-size:0.75rem; font-weight:700; color:#334155; margin-bottom:0.25rem;">Registros Alvo da Edição</label>
+                        <select id="editorBpaLoteScope" class="bpa-editor-select">
+                            <option value="errors">COM ERROS (somente registros sinalizados com erro)</option>
+                            <option value="warnings">EM ALERTAS (somente registros com alerta)</option>
+                            <option value="selected">Selecionados manualmente (checkboxes)</option>
+                            <option value="filtered">Todos os registros filtrados na tabela</option>
+                            <option value="all">Todos os registros do arquivo</option>
+                        </select>
+                    </div>
+                    <p id="editorBpaLoteTargetInfo" style="margin:0; font-size:0.82rem; color:#0369a1; background:#f0f9ff; border:1px solid #bae6fd; border-radius:0.45rem; padding:0.45rem 0.65rem;"></p>
+                    <div>
+                        <label for="editorBpaLoteField" style="display:block; font-size:0.75rem; font-weight:700; color:#334155; margin-bottom:0.25rem;">Campo para Alterar</label>
+                        <select id="editorBpaLoteField" class="bpa-editor-select"></select>
+                    </div>
+                    <div>
+                        <label for="editorBpaLoteValue" style="display:block; font-size:0.75rem; font-weight:700; color:#334155; margin-bottom:0.25rem;">Novo Valor</label>
+                        <input type="text" id="editorBpaLoteValue" class="bpa-editor-input" placeholder="Digite o novo valor...">
+                        <select id="editorBpaLoteSelectValue" class="bpa-editor-select" style="display:none;"></select>
+                    </div>
+                </div>
+                <div style="display:flex; justify-content:flex-end; gap:0.6rem; margin-top:1.25rem;">
+                    <button type="button" id="btnCancelEditorBpaLote" class="btn-secondary">Cancelar</button>
+                    <button type="button" id="btnApplyEditorBpaLote" class="btn-primary"><i class="fas fa-check"></i> Aplicar em Lote</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== MODAL REVISÃO DE EDIÇÕES & EXPORTAÇÃO .TXT (EDITOR BPA) ===== -->
+    <div id="modalEditorBpaDiff" class="modal-overlay hidden">
+        <div class="modal-box" style="max-width: 58rem; width: 95vw;">
+            <div class="modal-header" style="background: linear-gradient(135deg, #0f172a, #0369a1); color: #fff; display:flex; justify-content:space-between; align-items:center; padding:1rem 1.25rem; border-radius:1rem 1rem 0 0;">
+                <h3 style="margin:0; font-size:1.05rem;"><i class="fas fa-clipboard-check"></i> Revisão das Edições &amp; Exportação .TXT</h3>
+                <button type="button" id="btnCloseEditorBpaDiff" style="background:none; border:none; color:#fff; cursor:pointer; font-size:1rem;"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="modal-body" style="padding:1.25rem;">
+                <div id="editorBpaDiffSummary" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:0.6rem; padding:0.8rem 1rem; margin-bottom:0.9rem; font-size:0.83rem; color:#0f172a; line-height:1.5;"></div>
+
+                <div class="bpa-diff-table-wrap">
+                    <table class="bpa-editor-table">
+                        <thead>
+                            <tr>
+                                <th>Linha</th>
+                                <th>Folha/Seq</th>
+                                <th>Paciente</th>
+                                <th>Campo Alterado</th>
+                                <th>Valor Original</th>
+                                <th>Novo Valor</th>
+                            </tr>
+                        </thead>
+                        <tbody id="editorBpaDiffTbody"></tbody>
+                    </table>
+                </div>
+
+                <div style="margin-top:1rem;">
+                    <label style="font-size:0.76rem; font-weight:700; color:#334155; text-transform:uppercase;">Modo do Cabeçalho (Linha 01#BPA#)</label>
+                    <div class="bpa-export-mode-box">
+                        <label class="bpa-export-mode-option">
+                            <input type="radio" name="editorBpaExportMode" value="IMPORT" checked>
+                            <div>
+                                <strong>Importação BPA Magnético (Total = N)</strong>
+                                <div style="font-size:0.73rem; color:#64748b;">Recomendado para importar e reprocessar este .TXT no bpamag.exe.</div>
+                            </div>
+                        </label>
+                        <label class="bpa-export-mode-option">
+                            <input type="radio" name="editorBpaExportMode" value="REMESSA">
+                            <div>
+                                <strong>Remessa Exportada (Total = N + 1)</strong>
+                                <div style="font-size:0.73rem; color:#64748b;">Padrão de saída gerada pelo bpamag.exe v05.00 (como PAfisiot.OUT).</div>
+                            </div>
+                        </label>
+                    </div>
+                </div>
+
+                <div style="margin-top:0.9rem;">
+                    <label for="editorBpaExportFileName" style="display:block; font-size:0.75rem; font-weight:700; color:#334155; margin-bottom:0.25rem;">Nome do Arquivo Exportado (.txt)</label>
+                    <input type="text" id="editorBpaExportFileName" class="bpa-editor-input" value="BPA_EDITADO.txt">
+                </div>
+
+                <div style="display:flex; justify-content:flex-end; gap:0.65rem; margin-top:1.15rem;">
+                    <button type="button" id="btnCancelEditorBpaDiff" class="btn-secondary">Voltar e Continuar Editando</button>
+                    <button type="button" id="btnConfirmExportBpaTxt" class="bpa-editor-btn-export">
+                        <i class="fas fa-download"></i> Confirmar e Exportar .TXT
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- ===== MODAL CONFIRMAR EXCLUSÃO ===== -->
     <div id="modalConfirmarExclusao" class="modal-overlay hidden">
         <div class="modal-box modal-medium" style="max-width: 31.4286rem;">
@@ -3184,6 +3488,8 @@
     <script src="js/users.js"></script>
     <script src="js/municipio-context.js?v=20261202"></script>
     <script src="js/bpa-module.js"></script>
+    <script src="js/bpa-editor-core.js?v=20261203g"></script>
+    <script src="js/bpa-editor-module.js?v=20261203g"></script>
     <script src="js/producao-profissional-module.js"></script>
     <script src="js/fns-module.js"></script>
     <script src="js/boletim-executivo.js"></script>
@@ -3203,7 +3509,7 @@
     <script src="js/radar-blog.js"></script>
 
     <!-- Script Principal da Aplicação -->
-    <script src="js/app.js?v=20261202f"></script>
+    <script src="js/app.js?v=20261203a"></script>
 
     <!-- Script para Comportamento Mobile Premium -->
     <script>

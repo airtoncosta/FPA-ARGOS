@@ -592,7 +592,7 @@ function navigateTo(section) {
     // Ocultar ou Mostrar a barra de filtros dependendo da seção
     const filterBar = document.getElementById('filter-bar');
     if (filterBar) {
-        if (section === 'minha-conta' || section === 'usuarios' || section === 'relatorios' || section === 'arquivos' || section === 'sigtap' || section === 'producoes-bpa' || section === 'conciliacao-fns' || section === 'cnes' || section === 'producao-profissional-cns' || section === 'download-sistema' || section === 'radar-blog') {
+        if (section === 'minha-conta' || section === 'usuarios' || section === 'relatorios' || section === 'arquivos' || section === 'sigtap' || section === 'producoes-bpa' || section === 'editor-bpa' || section === 'conciliacao-fns' || section === 'cnes' || section === 'producao-profissional-cns' || section === 'download-sistema' || section === 'radar-blog') {
             filterBar.style.display = 'none';
         } else {
             filterBar.style.display = 'flex';
@@ -608,6 +608,10 @@ function navigateTo(section) {
 
     if (section === 'producoes-bpa' && window.BpaModule && typeof window.BpaModule.loadProducoes === 'function') {
         window.BpaModule.loadProducoes();
+    }
+
+    if (section === 'editor-bpa' && window.BpaEditorModule && typeof window.BpaEditorModule.init === 'function') {
+        window.BpaEditorModule.init();
     }
 
     if (section === 'cnes' && window.CnesModule && typeof window.CnesModule.init === 'function') {
