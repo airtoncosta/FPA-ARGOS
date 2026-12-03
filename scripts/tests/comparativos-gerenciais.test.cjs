@@ -261,6 +261,7 @@ test('index.html e app.js integram a secao Comparativos Gerenciais e seus contai
     assert.doesNotMatch(html, /id="chartCompTemporal"/);
     assert.doesNotMatch(html, /id="btnCompStackedAbs"/);
     assert.match(html, /id="compTemporalTableContainer"/);
+    assert.match(html, /id="btnCompExportPDF"[^>]*>[\s\S]*PDF Comparativo/);
     assert.doesNotMatch(html, /id="compMatrizContainer"/);
     assert.doesNotMatch(html, /class="table-container comp-matrix-wrapper"/);
     assert.match(html, /id="modalComparativoDrilldown"/);
@@ -407,10 +408,11 @@ test('ComparativosModule renderiza Variacao Temporal, fallback e controla Modo A
     assert.equal(elMap.get('comparativosPresentationOverlay').classList.contains('hidden'), true);
 });
 
-test('ComparativosModule.exportPDF e exportExcel geram relatorio paisagem e pasta Excel com 4 abas completas', async () => {
+test('ComparativosModule.exportPDF e exportExcel geram PDF Comparativo e Excel premium com cabecalho, logo e abas completas', async () => {
     const { mod, sandbox } = loadComparativosModule();
-    const pdfCalls = { headers: 0, tables: [], images: [], saved: [] };
+    const pdfCalls = { headers: 0, footers: 0, tables: [], images: [], texts: [], saved: [] };
     const worksheets = [];
+    const workbookImages = [];
     const downloads = [];
 
     class MockJsPDF {
@@ -426,8 +428,11 @@ test('ComparativosModule.exportPDF e exportExcel geram relatorio paisagem e past
         setTextColor() {}
         setFillColor() {}
         setDrawColor() {}
+        setLineWidth() {}
         roundedRect() {}
-        text() {}
+        rect() {}
+        line() {}
+        text(txt) { pdfCalls.texts.push(String(txt || '')); }
         addPage() { this.pages += 1; }
         addImage(src, fmt, x, y, w, h) { pdfCalls.images.push({ src, fmt, x, y, w, h }); }
         autoTable(opts) { pdfCalls.tables.push(opts); this.lastAutoTable = { finalY: (opts.startY || 40) + 30 }; }
@@ -441,10 +446,13 @@ test('ComparativosModule.exportPDF e exportExcel geram relatorio paisagem e past
             this.name = name;
             this.columns = [];
             this.rows = [];
+            this.addedImages = [];
+            this.autoFilter = null;
         }
         addRow(r) {
             const rowObj = {
                 values: r,
+                height: 18,
                 font: null,
                 fill: null,
                 eachCell(cb) {
@@ -455,21 +463,41 @@ test('ComparativosModule.exportPDF e exportExcel geram relatorio paisagem e past
             return rowObj;
         }
         getRow(idx) {
-            return this.rows[idx - 1] || this.addRow([]);
+            while (this.rows.length < idx) this.addRow([]);
+            return this.rows[idx - 1];
+        }
+        getCell() {
+            return { value: '', font: {}, fill: {}, alignment: {}, border: {}, numFmt: '' };
         }
         mergeCells() {}
+        addImage(id, pos) {
+            this.addedImages.push({ id, pos });
+        }
     }
 
+    sandbox.localStorage = {
+        getItem: (k) => (k === 'argos_custom_logo' ? 'data:image/png;base64,iVBORw0KGgo=' : null)
+    };
+    sandbox.SCAAR_LOGO_BASE64 = 'data:image/png;base64,SCAAR';
     sandbox.jspdf = { jsPDF: MockJsPDF };
     sandbox.PDFExport = {
         async drawUnifiedHeader(doc, d, title) {
             pdfCalls.headers += 1;
+            pdfCalls.headerTitle = title;
             return { headerBottomY: 36 };
+        },
+        addFooter(doc, pageW, pageH, p, totalPages, scaarImg) {
+            pdfCalls.footers += 1;
+            pdfCalls.footerLogo = scaarImg;
         }
     };
-    sandbox.getActiveExportFilters = () => ({ filtersArr: [], filterTextArr: [] });
+    sandbox.getActiveExportFilters = () => ({ filtersArr: [], filterTextArr: ['Unidade: TODAS'] });
     sandbox.ExcelJS = {
         Workbook: class MockWorkbook {
+            addImage(img) {
+                workbookImages.push(img);
+                return workbookImages.length;
+            }
             addWorksheet(name) {
                 const ws = new MockWorksheet(name);
                 worksheets.push(ws);
@@ -502,22 +530,31 @@ test('ComparativosModule.exportPDF e exportExcel geram relatorio paisagem e past
 
     await mod.exportPDF();
     assert.equal(pdfCalls.headers >= 1, true);
+    assert.equal(pdfCalls.footers >= 1, true);
+    assert.equal(pdfCalls.footerLogo, 'data:image/png;base64,SCAAR');
+    assert.match(pdfCalls.headerTitle, /PDF COMPARATIVO|COMPARATIVO/i);
     assert.equal(pdfCalls.tables.length >= 3, true);
     assert.equal(pdfCalls.saved.length, 1);
+    assert.match(pdfCalls.saved[0], /^ARGOS_PDF_COMPARATIVO_.*\.pdf$/);
+    // Sem glifos Unicode quebrados no jsPDF Helvetica
+    const allPdfStr = pdfCalls.texts.join(' ') + JSON.stringify(pdfCalls.tables.map(t => [t.head, t.body]));
+    assert.doesNotMatch(allPdfStr, /[▲▼→]/);
 
     await mod.exportExcel();
     assert.deepEqual(
         worksheets.map(w => w.name),
-        ['Resumo_Executivo', 'Comparativo_Unidades', 'Matriz_Unidade_Subgrupo', 'Comparativo_Temporal']
+        ['Resumo_Executivo', 'Variacao_Temporal_Ativa', 'Comparativo_Unidades', 'Matriz_Unidade_Subgrupo', 'Comparativo_Temporal']
     );
+    assert.equal(workbookImages.length >= 1, true);
+    const resumoWs = worksheets.find(w => w.name === 'Resumo_Executivo');
+    assert.match(JSON.stringify(resumoWs.rows[0].values), /ARGOS/);
     const matrizWs = worksheets.find(w => w.name === 'Matriz_Unidade_Subgrupo');
-    // Cabecalho da matriz deve conter todos os 3 subgrupos (0301, 0202, 0205) sem truncamento
-    const headerRowStr = JSON.stringify(matrizWs.rows[0].values);
-    assert.match(headerRowStr, /0301/);
-    assert.match(headerRowStr, /0202/);
-    assert.match(headerRowStr, /0205/);
+    const matrizAllRows = JSON.stringify(matrizWs.rows.map(r => r.values));
+    assert.match(matrizAllRows, /0301/);
+    assert.match(matrizAllRows, /0202/);
+    assert.match(matrizAllRows, /0205/);
     assert.equal(downloads.length, 1);
-    assert.match(downloads[0], /\.xlsx$/);
+    assert.match(downloads[0], /^ARGOS_COMPARATIVO_.*\.xlsx$/);
 });
 
 test('ComparativosEngine.buildVariacaoTemporalMultiPeriodo agrupa meses, quadrimestres e semestres para Unidade, Subgrupo, Procedimento e CBO', () => {
