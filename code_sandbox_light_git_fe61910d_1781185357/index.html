@@ -1319,34 +1319,12 @@
             <!-- Faixa de Insights Automáticos -->
             <div class="comp-insights-strip" id="compInsightsStrip"></div>
 
-            <!-- Gráficos Bloco 2: Confronto entre Unidades & Eficiência -->
-            <div class="charts-row comp-charts-grid-2">
-                <div class="chart-card">
-                    <div class="chart-header">
-                        <span><i class="fas fa-balance-scale"></i> Confronto de Valores entre Unidades</span>
-                    </div>
-                    <div class="comp-chart-box"><canvas id="chartCompUnidadesBar"></canvas></div>
+            <!-- Variação Temporal por Unidade e por Subgrupo -->
+            <div class="table-container" style="margin-top: 1.25rem;">
+                <div class="table-header-bar">
+                    <span><i class="fas fa-exchange-alt"></i> Variação Temporal por Unidade e por Subgrupo</span>
                 </div>
-                <div class="chart-card">
-                    <div class="chart-header">
-                        <span><i class="fas fa-bullseye"></i> Volume Financeiro × % Aprovação por Unidade</span>
-                    </div>
-                    <div class="comp-chart-box"><canvas id="chartCompEficienciaScatter"></canvas></div>
-                </div>
-            </div>
-
-            <!-- Gráficos Bloco 3: Unidades x Subgrupos SIGTAP -->
-            <div class="charts-row">
-                <div class="chart-card chart-full">
-                    <div class="chart-header comp-chart-header-split">
-                        <span><i class="fas fa-layer-group"></i> Composição por Unidade × Subgrupo SIGTAP</span>
-                        <div class="comp-pill-toggle" role="group">
-                            <button type="button" id="btnCompStackedAbs" class="active">Valor / Qtd</button>
-                            <button type="button" id="btnCompStackedPct">100% Proporcional</button>
-                        </div>
-                    </div>
-                    <div class="comp-chart-box comp-chart-box-tall"><canvas id="chartCompSubgrupoStacked"></canvas></div>
-                </div>
+                <div id="compTemporalTableContainer" class="comp-temporal-grid"></div>
             </div>
 
             <!-- Matriz Heatmap Interativa: Unidade x Subgrupo -->
@@ -1361,23 +1339,6 @@
                     </div>
                 </div>
                 <div id="compMatrizContainer" class="comp-matrix-scroll"></div>
-            </div>
-
-            <!-- Bloco 4: Comparativo Temporal (Competência A vs B + Evolução) -->
-            <div class="charts-row" style="margin-top: 1.4286rem;">
-                <div class="chart-card chart-full">
-                    <div class="chart-header">
-                        <span><i class="fas fa-chart-line"></i> Comparativo Temporal entre Competências (Base A vs Comparada B / Série Histórica)</span>
-                    </div>
-                    <div class="comp-chart-box comp-chart-box-tall"><canvas id="chartCompTemporal"></canvas></div>
-                </div>
-            </div>
-
-            <div class="table-container" style="margin-top: 1.4286rem;">
-                <div class="table-header-bar">
-                    <span><i class="fas fa-exchange-alt"></i> Variação Temporal por Unidade e por Subgrupo</span>
-                </div>
-                <div id="compTemporalTableContainer" class="comp-temporal-grid"></div>
             </div>
         </section>
 

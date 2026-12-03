@@ -251,16 +251,24 @@ test('index.html e app.js integram a secao Comparativos Gerenciais e seus contai
     );
     assert.match(html, /data-section="comparativos"/);
     assert.match(html, /id="section-comparativos"/);
-    assert.match(html, /id="chartCompUnidadesBar"/);
-    assert.match(html, /id="chartCompEficienciaScatter"/);
-    assert.match(html, /id="chartCompSubgrupoStacked"/);
-    assert.match(html, /id="chartCompTemporal"/);
+    assert.doesNotMatch(html, /id="chartCompUnidadesBar"/);
+    assert.doesNotMatch(html, /id="chartCompEficienciaScatter"/);
+    assert.doesNotMatch(html, /id="chartCompSubgrupoStacked"/);
+    assert.doesNotMatch(html, /id="chartCompTemporal"/);
+    assert.doesNotMatch(html, /id="btnCompStackedAbs"/);
+    assert.match(html, /id="compTemporalTableContainer"/);
     assert.match(html, /id="compMatrizContainer"/);
     assert.match(html, /id="modalComparativoDrilldown"/);
     assert.match(html, /id="comparativosPresentationOverlay"/);
     assert.match(html, /js\/comparativos-engine\.js/);
     assert.match(html, /js\/comparativos-module\.js/);
     assert.match(appSource, /ComparativosModule/);
+
+    const insightsIdx = html.indexOf('id="compInsightsStrip"');
+    const temporalIdx = html.indexOf('id="compTemporalTableContainer"');
+    const matrizIdx = html.indexOf('id="compMatrizContainer"');
+    assert.equal(insightsIdx > -1 && temporalIdx > insightsIdx && matrizIdx > temporalIdx, true, 'Variação Temporal deve ficar logo abaixo de KPIs/Insights e antes da Matriz');
+
     const presMatches = html.match(/id="comparativosPresentationOverlay"/g) || [];
     const drillMatches = html.match(/id="modalComparativoDrilldown"/g) || [];
     assert.equal(presMatches.length, 1, 'comparativosPresentationOverlay deve aparecer exatamente 1 vez no index.html');
@@ -309,9 +317,7 @@ function loadComparativosModule() {
         'compUnitsManualList', 'btnCompSelectAllUnits', 'btnCompClearUnits', 'compFallbackBanner',
         'compKpiUnidades', 'compKpiSubgrupos', 'compKpiValAprovado', 'compKpiQtdAprovada',
         'compKpiValGlosado', 'compKpiPctAprovacao', 'compKpiDeltaTemporal', 'compKpiDeltaPeriodo',
-        'compInsightsStrip', 'chartCompUnidadesBar', 'chartCompEficienciaScatter',
-        'chartCompSubgrupoStacked', 'chartCompTemporal', 'btnCompStackedAbs', 'btnCompStackedPct',
-        'btnCompMatrixVal', 'btnCompMatrixPct', 'compMatrizContainer', 'compTemporalTableContainer',
+        'compInsightsStrip', 'btnCompMatrixVal', 'btnCompMatrixPct', 'compMatrizContainer', 'compTemporalTableContainer',
         'modalComparativoDrilldown', 'compDrilldownTitle', 'compDrilldownSubtitle', 'compDrilldownBody',
         'btnCloseCompDrilldown', 'btnCompApresentacao', 'btnCompExportPDF', 'btnCompExportExcel',
         'comparativosPresentationOverlay', 'compPresHeaderTitle', 'compPresHeaderMeta',
@@ -375,7 +381,7 @@ function loadComparativosModule() {
 }
 
 test('ComparativosModule renderiza KPIs, matriz, fallback e controla Modo Apresentacao (slides 1..5)', () => {
-    const { mod, elMap, chartInstances } = loadComparativosModule();
+    const { mod, elMap } = loadComparativosModule();
     mod.init();
     mod.render(SAMPLE_DATA_MULTI_CMP);
 
@@ -384,7 +390,6 @@ test('ComparativosModule renderiza KPIs, matriz, fallback e controla Modo Aprese
     assert.match(elMap.get('compMatrizContainer').innerHTML, /HOSPITAL MUNICIPAL/);
     assert.match(elMap.get('compMatrizContainer').innerHTML, /0301/);
     assert.match(elMap.get('compTemporalTableContainer').innerHTML, /01\/2026/);
-    assert.equal(chartInstances.length >= 4, true);
 
     // Fallback sem linhas mostra banner
     mod.render({ unidades: SAMPLE_DATA_MULTI_CMP.unidades, faturamentoMensal: SAMPLE_DATA_MULTI_CMP.faturamentoMensal, linhas: [] });
@@ -498,7 +503,6 @@ test('ComparativosModule.exportPDF e exportExcel geram relatorio paisagem e past
 
     await mod.exportPDF();
     assert.equal(pdfCalls.headers >= 1, true);
-    assert.equal(pdfCalls.images.length >= 2, true);
     assert.equal(pdfCalls.tables.length >= 3, true);
     assert.equal(pdfCalls.saved.length, 1);
 
