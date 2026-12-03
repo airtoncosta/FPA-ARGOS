@@ -410,7 +410,7 @@ test('ComparativosModule renderiza Variacao Temporal, fallback e controla Modo A
 
 test('ComparativosModule.exportPDF e exportExcel geram PDF Comparativo e Excel premium com cabecalho, logo e abas completas', async () => {
     const { mod, sandbox } = loadComparativosModule();
-    const pdfCalls = { headers: 0, footers: 0, tables: [], images: [], texts: [], saved: [] };
+    const pdfCalls = { headers: 0, headerOptions: null, footers: 0, tables: [], images: [], texts: [], textCalls: [], saved: [] };
     const worksheets = [];
     const workbookImages = [];
     const downloads = [];
@@ -432,7 +432,10 @@ test('ComparativosModule.exportPDF e exportExcel geram PDF Comparativo e Excel p
         roundedRect() {}
         rect() {}
         line() {}
-        text(txt) { pdfCalls.texts.push(String(txt || '')); }
+        text(txt, x, y, opts) {
+            pdfCalls.texts.push(String(txt || ''));
+            pdfCalls.textCalls.push({ txt: String(txt || ''), x, y, opts: opts || null });
+        }
         addPage() { this.pages += 1; }
         addImage(src, fmt, x, y, w, h) { pdfCalls.images.push({ src, fmt, x, y, w, h }); }
         autoTable(opts) { pdfCalls.tables.push(opts); this.lastAutoTable = { finalY: (opts.startY || 40) + 30 }; }
@@ -481,9 +484,10 @@ test('ComparativosModule.exportPDF e exportExcel geram PDF Comparativo e Excel p
     sandbox.SCAAR_LOGO_BASE64 = 'data:image/png;base64,SCAAR';
     sandbox.jspdf = { jsPDF: MockJsPDF };
     sandbox.PDFExport = {
-        async drawUnifiedHeader(doc, d, title) {
+        async drawUnifiedHeader(doc, d, title, pageW, margin, options) {
             pdfCalls.headers += 1;
             pdfCalls.headerTitle = title;
+            pdfCalls.headerOptions = options || null;
             return { headerBottomY: 36 };
         },
         addFooter(doc, pageW, pageH, p, totalPages, scaarImg) {
@@ -533,6 +537,22 @@ test('ComparativosModule.exportPDF e exportExcel geram PDF Comparativo e Excel p
     assert.equal(pdfCalls.footers >= 1, true);
     assert.equal(pdfCalls.footerLogo, 'data:image/png;base64,SCAAR');
     assert.match(pdfCalls.headerTitle, /PDF COMPARATIVO|COMPARATIVO/i);
+    assert.ok(pdfCalls.headerOptions && pdfCalls.headerOptions.customLine3, 'drawUnifiedHeader deve receber customLine3 com filtros da tela');
+    assert.match(pdfCalls.headerOptions.customLine3, /Visao:.*Agrupamento:.*Exibicao:.*Periodos:/);
+    // Nao deve duplicar a barra Visao:/Periodos: solta abaixo do cabecalho
+    assert.equal(pdfCalls.texts.some(t => /^Visao:\s*Por Unidade/.test(t)), false);
+    // KPIs com textos centralizados (4 cards x 3 linhas = 12 chamadas align: center)
+    const centeredKpiTexts = pdfCalls.textCalls.filter(c => c.opts && c.opts.align === 'center');
+    assert.equal(centeredKpiTexts.length >= 12, true);
+    // Cabecalho "Unidade de Saude" e linha "Todas as Unidades" centralizados nas tabelas
+    assert.equal(pdfCalls.tables[0].head[0][0].styles.halign, 'center');
+    const mockTotalCell = { section: 'body', row: { index: 0 }, column: { index: 0 }, cell: { raw: 'Todas as Unidades (2)', styles: {} } };
+    pdfCalls.tables[0].didParseCell(mockTotalCell);
+    assert.equal(mockTotalCell.cell.styles.halign, 'center');
+    assert.equal(pdfCalls.tables[1].head[0][1].styles ? pdfCalls.tables[1].head[0][1].styles.halign : undefined, 'center');
+    const mockConsolTotalCell = { section: 'body', row: { index: pdfCalls.tables[1].body.length - 1 }, column: { index: 1 }, cell: { raw: 'Todas as Unidades', styles: {} } };
+    pdfCalls.tables[1].didParseCell(mockConsolTotalCell);
+    assert.equal(mockConsolTotalCell.cell.styles.halign, 'center');
     assert.equal(pdfCalls.tables.length >= 3, true);
     assert.equal(pdfCalls.saved.length, 1);
     assert.match(pdfCalls.saved[0], /^ARGOS_PDF_COMPARATIVO_.*\.pdf$/);
@@ -748,4 +768,54 @@ test('Filtro inteligente multi-select adapta opcoes a aba ativa e recalcula tota
     mod.setTemporalDimension('cbo');
     assert.match(elMap.get('compTemporalSmartLabel').textContent, /CBO/i);
 });
+
+test('PDFExport.drawUnifiedHeader suporta customLine3 e extraFilterText preservando padrao quando omitido', async () => {
+    const exportCode = fs.readFileSync(
+        path.join(__dirname, '../../code_sandbox_light_git_fe61910d_1781185357/js/export.js'),
+        'utf8'
+    );
+    const drawnTexts = [];
+    const mockDoc = {
+        setFont() {},
+        setFontSize() {},
+        setTextColor() {},
+        setFillColor() {},
+        roundedRect() {},
+        splitTextToSize: (txt) => [String(txt)],
+        text: (txt) => drawnTexts.push(String(txt))
+    };
+    const sandbox = {
+        window: { normalizeFilterList: () => [] },
+        document: { getElementById: () => null },
+        APP_STATE: { data: { municipio: 'BACABAL', uf: 'MA' } },
+        localStorage: { getItem: () => null },
+        datasets: [],
+        Map, Set, Array, String, Math, Date
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(`${exportCode}\n;window.__PDFExport = PDFExport;`, sandbox);
+    const PDFExport = sandbox.window.__PDFExport;
+
+    await PDFExport.drawUnifiedHeader(
+        mockDoc,
+        { municipio: 'BACABAL', uf: 'MA', competencia: '10/2025, 10/2026' },
+        'PDF COMPARATIVO - POR UNIDADE',
+        297,
+        14,
+        { customLine3: 'Visao: Por Unidade | Agrupamento: Meses | Exibicao: Financeiro + Quantitativo | Periodos: 09/2026, 10/2026' }
+    );
+    assert.equal(drawnTexts.some(t => t.startsWith('Visao: Por Unidade')), true);
+    assert.equal(drawnTexts.some(t => t.startsWith('Competência:')), false);
+
+    drawnTexts.length = 0;
+    await PDFExport.drawUnifiedHeader(
+        mockDoc,
+        { municipio: 'BACABAL', uf: 'MA', competencia: '10/2025' },
+        'RELATORIO PADRAO',
+        297,
+        14
+    );
+    assert.equal(drawnTexts.some(t => t.startsWith('Competência: 10/2025')), true);
+});
+
 

@@ -1307,7 +1307,7 @@
         };
 
         const row1 = [
-            { content: dimTitles[dimension] || 'Descricao', rowSpan: 2, styles: { halign: 'left', fillColor: [30, 64, 175], textColor: 255 } },
+            { content: dimTitles[dimension] || 'Descricao', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [30, 64, 175], textColor: 255 } },
             ...periods.map((p, idx) => ({
                 content: sanitizePdfText(p.label),
                 colSpan,
@@ -1399,6 +1399,13 @@
         const dimLabels = { unidade: 'Por Unidade', subgrupo: 'Por Subgrupo SIGTAP', procedimento: 'Por Procedimento', cbo: 'Por CBO' };
         const modeLabels = { both: 'Financeiro + Quantitativo', val: 'Somente Financeiro (R$)', qtd: 'Somente Quantitativo' };
 
+        const periodsTxt = view.periods.map(p => p.label).join(', ') || 'Sem periodos';
+        const paramLine = sanitizePdfText(
+            `Visao: ${dimLabels[view.dimension]} | Agrupamento: ${granLabels[state.temporalGranularity]} | Exibicao: ${modeLabels[state.temporalDisplayMode]} | Periodos: ${periodsTxt}`
+        );
+        const smartCount = (state.temporalSmartSelected || []).length;
+        const extraFilterText = smartCount > 0 ? sanitizePdfText(`Filtro ${dimLabels[view.dimension]}: ${smartCount} selecionado(s)`) : '';
+
         let curY = 36;
         if (root.PDFExport && typeof root.PDFExport.drawUnifiedHeader === 'function') {
             const hInfo = await root.PDFExport.drawUnifiedHeader(
@@ -1406,31 +1413,23 @@
                 dataRef,
                 `PDF COMPARATIVO - ${dimLabels[view.dimension] || 'VARIACAO TEMPORAL'}`,
                 pageW,
-                margin
+                margin,
+                { customLine3: paramLine, extraFilterText }
             );
             curY = Math.max(34, (hInfo && hInfo.headerBottomY ? hInfo.headerBottomY : 32) + 4);
         } else {
             doc.setFillColor(37, 99, 235);
-            doc.roundedRect(margin, 10, contentW, 20, 2, 2, 'F');
+            doc.roundedRect(margin, 10, contentW, 24, 2, 2, 'F');
             doc.setFont('helvetica', 'bold');
             doc.setFontSize(13);
             doc.setTextColor(255, 255, 255);
-            doc.text('ARGOS - PDF COMPARATIVO GERENCIAL', margin + 6, 22);
-            curY = 35;
+            doc.text('ARGOS - PDF COMPARATIVO GERENCIAL', margin + 6, 19);
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(8.5);
+            doc.setTextColor(219, 234, 254);
+            doc.text(paramLine.slice(0, 145), margin + 6, 26);
+            curY = 38;
         }
-
-        const periodsTxt = view.periods.map(p => p.label).join(', ') || 'Sem periodos';
-        const paramLine = sanitizePdfText(
-            `Visao: ${dimLabels[view.dimension]} | Agrupamento: ${granLabels[state.temporalGranularity]} | Exibicao: ${modeLabels[state.temporalDisplayMode]} | Periodos: ${periodsTxt}`
-        );
-        doc.setFillColor(239, 246, 255);
-        doc.setDrawColor(191, 219, 254);
-        doc.roundedRect(margin, curY, contentW, 7.5, 1.5, 1.5, 'FD');
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(7.6);
-        doc.setTextColor(30, 58, 138);
-        doc.text(paramLine.slice(0, 145), margin + 3, curY + 4.9);
-        curY += 10.5;
 
         const vt = view.totals || {};
         const kpiW = (contentW - 9) / 4;
@@ -1449,6 +1448,7 @@
         ];
         kpis.forEach((k, idx) => {
             const x = margin + idx * (kpiW + 3);
+            const centerX = x + 1.1 + (kpiW - 1.1) / 2;
             doc.setFillColor(248, 250, 252);
             doc.setDrawColor(203, 213, 225);
             doc.roundedRect(x, curY, kpiW, 17, 2, 2, 'FD');
@@ -1457,14 +1457,14 @@
             doc.setFont('helvetica', 'bold');
             doc.setFontSize(7);
             doc.setTextColor(100, 116, 139);
-            doc.text(sanitizePdfText(k.label), x + 4.5, curY + 5);
+            doc.text(sanitizePdfText(k.label), centerX, curY + 5, { align: 'center' });
             doc.setFontSize(10);
             doc.setTextColor(15, 23, 42);
-            doc.text(sanitizePdfText(k.val), x + 4.5, curY + 10.6);
+            doc.text(sanitizePdfText(k.val), centerX, curY + 10.6, { align: 'center' });
             doc.setFont('helvetica', 'normal');
             doc.setFontSize(7.2);
             doc.setTextColor(71, 85, 105);
-            doc.text(sanitizePdfText(k.sub), x + 4.5, curY + 14.8);
+            doc.text(sanitizePdfText(k.sub), centerX, curY + 14.8, { align: 'center' });
         });
         curY += 21;
 
@@ -1485,6 +1485,7 @@
                         cellData.cell.styles.fillColor = [30, 64, 175];
                         cellData.cell.styles.textColor = 255;
                         cellData.cell.styles.fontStyle = 'bold';
+                        if (cellData.column.index === 0) cellData.cell.styles.halign = 'center';
                         return;
                     }
                     if (cellData.column.index === spec.varColIndex) {
@@ -1526,7 +1527,7 @@
         doc.autoTable({
             startY: y2,
             margin: { left: margin, right: margin, bottom: 16 },
-            head: [['#', 'Unidade de Saude', 'Qtd. Aprov.', 'Apresentado', 'Aprovado', 'Glosado', '% Aprov.', '% Rede', 'Ticket Medio']],
+            head: [['#', { content: 'Unidade de Saude', styles: { halign: 'center' } }, 'Qtd. Aprov.', 'Apresentado', 'Aprovado', 'Glosado', '% Aprov.', '% Rede', 'Ticket Medio']],
             body: unitRows,
             styles: { fontSize: 7.5, cellPadding: 2, halign: 'center', textColor: [15, 23, 42] },
             headStyles: { fillColor: [30, 64, 175], textColor: 255, fontStyle: 'bold' },
@@ -1537,6 +1538,7 @@
                     cellData.cell.styles.fillColor = [30, 64, 175];
                     cellData.cell.styles.textColor = 255;
                     cellData.cell.styles.fontStyle = 'bold';
+                    if (cellData.column.index === 1) cellData.cell.styles.halign = 'center';
                 }
             }
         });
@@ -1561,6 +1563,7 @@
                         cellData.cell.styles.fillColor = [30, 64, 175];
                         cellData.cell.styles.textColor = 255;
                         cellData.cell.styles.fontStyle = 'bold';
+                        if (cellData.column.index === 0) cellData.cell.styles.halign = 'center';
                         return;
                     }
                     if (cellData.column.index === secSpec.varColIndex) {

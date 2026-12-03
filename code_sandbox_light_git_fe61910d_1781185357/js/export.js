@@ -770,7 +770,7 @@ const PDFExport = {
         return [String(text || '')];
     },
 
-    async drawUnifiedHeader(doc, d, title, pageW, margin) {
+    async drawUnifiedHeader(doc, d, title, pageW, margin, options = {}) {
         // Obter Município e UF com segurança
         const mun = d.municipio || (window.datasets && window.datasets[0] && window.datasets[0].municipio) || (APP_STATE.data && APP_STATE.data.municipio) || 'Bacabal';
         const uf = d.uf || (window.datasets && window.datasets[0] && window.datasets[0].uf) || (APP_STATE.data && APP_STATE.data.uf) || 'MA';
@@ -798,20 +798,25 @@ const PDFExport = {
         const sysLines = this._splitHeaderLines(doc, sysText, textMaxW);
         const subLineH = 4.5;
 
-        // 3) Competência (Opção 1: intervalo compacto para 4+ competências) e 4) Filtros Ativos
+        // 3) Competência (ou linha customizada comparativa) e 4) Filtros Ativos
         const { filterTextArr } = getActiveExportFilters();
+        const combinedFilters = [...filterTextArr];
+        if (options && options.extraFilterText) {
+            combinedFilters.push(String(options.extraFilterText));
+        }
         const compSummary = this._formatCompetenciasForHeader(d.competencia);
-        const compPrefix = `Competência: ${compSummary}`;
+        const hasCustomLine3 = Boolean(options && options.customLine3);
+        const compPrefix = hasCustomLine3 ? String(options.customLine3) : `Competência: ${compSummary}`;
 
         let compLines = [];
         let filterLines = [];
         const filterFontSize = 8.5;
 
-        if (filterTextArr.length === 0) {
+        if (combinedFilters.length === 0) {
             doc.setFontSize(subFontSize);
             compLines = this._splitHeaderLines(doc, compPrefix, textMaxW);
-        } else if (filterTextArr.length <= 2) {
-            const combined = `${compPrefix} | Filtro Ativo: ${filterTextArr.join(', ')}`;
+        } else if (!hasCustomLine3 && combinedFilters.length <= 2) {
+            const combined = `${compPrefix} | Filtro Ativo: ${combinedFilters.join(', ')}`;
             doc.setFontSize(subFontSize);
             const combinedLines = this._splitHeaderLines(doc, combined, textMaxW);
             if (combinedLines.length === 1) {
@@ -820,14 +825,14 @@ const PDFExport = {
                 // Se 1 ou 2 filtros forem longos e não couberem na linha 3, reposiciona para a 4ª linha
                 compLines = this._splitHeaderLines(doc, compPrefix, textMaxW);
                 doc.setFontSize(filterFontSize);
-                filterLines = this._splitHeaderLines(doc, `Filtro Ativo: ${filterTextArr.join(', ')}`, textMaxW);
+                filterLines = this._splitHeaderLines(doc, `Filtro Ativo: ${combinedFilters.join(', ')}`, textMaxW);
             }
         } else {
-            // Mais de 2 filtros selecionados: sempre posiciona na 4ª linha dedicada
+            // Mais de 2 filtros selecionados ou linha 3 customizada: posiciona filtros na 4ª linha dedicada
             doc.setFontSize(subFontSize);
             compLines = this._splitHeaderLines(doc, compPrefix, textMaxW);
             doc.setFontSize(filterFontSize);
-            filterLines = this._splitHeaderLines(doc, `Filtros Ativos: ${filterTextArr.join(' · ')}`, textMaxW);
+            filterLines = this._splitHeaderLines(doc, `Filtros Ativos: ${combinedFilters.join(' · ')}`, textMaxW);
         }
 
         const filterLineH = 4.2;
