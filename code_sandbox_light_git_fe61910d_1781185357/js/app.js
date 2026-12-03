@@ -1121,7 +1121,8 @@ function aggregateLinhas(linhas, cmpFallback, anoFallback, municipioFallback, uf
         ano: anoFallback,
         municipio: municipioFallback,
         uf: ufFallback,
-        unidades, faturamentoMensal, procedimentos, cbos, resumo
+        unidades, faturamentoMensal, procedimentos, cbos, resumo,
+        linhas
     };
 }
 
@@ -1150,6 +1151,7 @@ function getFilteredData() {
         municipio: window.datasets[0] ? window.datasets[0].municipio : '',
         uf: window.datasets[0] ? window.datasets[0].uf : '',
         unidades: [], faturamentoMensal: [], procedimentos: [], cbos: [],
+        linhas: [],
         resumo: { qtdApresentada: 0, qtdAprovada: 0, qtdGlosada: 0, valApresentado: 0, valAprovado: 0, valGlosado: 0, pctAprovacaoQtd: 0, pctGlosaQtd: 0, totalUnidades: 0 }
     });
 
@@ -1213,6 +1215,7 @@ function getFilteredData() {
                     agg.faturamentoMensal = [];
                     agg.procedimentos = [];
                     agg.cbos = [];
+                    agg.linhas = [];
                     agg.resumo = { qtdApresentada: 0, qtdAprovada: 0, qtdGlosada: 0, valApresentado: 0, valAprovado: 0, valGlosado: 0, pctAprovacaoQtd: 0, pctGlosaQtd: 0, totalUnidades: 0 };
                 } else {
                     const filteredCmps = Array.from(new Set(newLinhas.map(l => l.cmp).filter(Boolean))).sort(
@@ -1319,7 +1322,7 @@ function getFilteredData() {
     }
 
     const resumo = calcularResumo(unidades, faturamento);
-    return { ...agg, unidades, faturamentoMensal: faturamento, procedimentos, cbos, resumo };
+    return { ...agg, unidades, faturamentoMensal: faturamento, procedimentos, cbos, resumo, linhas: Array.isArray(agg.linhas) ? agg.linhas : [] };
 }
 
 function calcularResumo(unidades, faturamento) {
@@ -4166,7 +4169,7 @@ function getReportFilteredData() {
     }
 
     const resumo = calcularResumo(unidades, faturamento);
-    return { ...agg, unidades, faturamentoMensal: faturamento, procedimentos, cbos, resumo };
+    return { ...agg, unidades, faturamentoMensal: faturamento, procedimentos, cbos, resumo, linhas: Array.isArray(agg.linhas) ? agg.linhas : [] };
 }
 
 window.getReportFilteredData = getReportFilteredData;
