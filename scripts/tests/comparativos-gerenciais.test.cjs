@@ -263,3 +263,136 @@ test('index.html e app.js integram a secao Comparativos Gerenciais e seus contai
     assert.match(appSource, /ComparativosModule/);
 });
 
+const modulePath = path.join(__dirname, '../../code_sandbox_light_git_fe61910d_1781185357/js/comparativos-module.js');
+
+function makeMockEl(id) {
+    const classes = new Set();
+    return {
+        id,
+        value: '',
+        innerHTML: '',
+        textContent: '',
+        options: [],
+        style: {},
+        listeners: {},
+        children: [],
+        dataset: {},
+        classList: {
+            add: (...c) => c.forEach(x => classes.add(x)),
+            remove: (...c) => c.forEach(x => classes.delete(x)),
+            toggle: (c, force) => (force === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : (force ? classes.add(c) : classes.delete(c))),
+            contains: (c) => classes.has(c)
+        },
+        addEventListener(ev, fn) { this.listeners[ev] = fn; },
+        dispatchEvent(ev) { if (this.listeners[ev.type]) this.listeners[ev.type](ev); },
+        querySelectorAll: () => [],
+        querySelector: () => null,
+        closest: () => null,
+        getContext: () => ({}),
+        toDataURL: () => 'data:image/png;base64,MOCK'
+    };
+}
+
+function loadComparativosModule() {
+    const engineSrc = fs.readFileSync(enginePath, 'utf8');
+    const modSrc = fs.readFileSync(modulePath, 'utf8');
+    const ids = [
+        'compMetricaSelect', 'compNivelSigtapSelect', 'compUnitsPresetSelect', 'compSubgrupoFilterSelect',
+        'compCompetenciaBase', 'compCompetenciaComparada', 'compTopLimitSelect', 'compUnitsManualPanel',
+        'compUnitsManualList', 'btnCompSelectAllUnits', 'btnCompClearUnits', 'compFallbackBanner',
+        'compKpiUnidades', 'compKpiSubgrupos', 'compKpiValAprovado', 'compKpiQtdAprovada',
+        'compKpiValGlosado', 'compKpiPctAprovacao', 'compKpiDeltaTemporal', 'compKpiDeltaPeriodo',
+        'compInsightsStrip', 'chartCompUnidadesBar', 'chartCompEficienciaScatter',
+        'chartCompSubgrupoStacked', 'chartCompTemporal', 'btnCompStackedAbs', 'btnCompStackedPct',
+        'btnCompMatrixVal', 'btnCompMatrixPct', 'compMatrizContainer', 'compTemporalTableContainer',
+        'modalComparativoDrilldown', 'compDrilldownTitle', 'compDrilldownSubtitle', 'compDrilldownBody',
+        'btnCloseCompDrilldown', 'btnCompApresentacao', 'btnCompExportPDF', 'btnCompExportExcel',
+        'comparativosPresentationOverlay', 'compPresHeaderTitle', 'compPresHeaderMeta',
+        'compPresSlideTitle', 'compPresSlideCounter', 'compPresBody', 'btnCompPresPrev',
+        'btnCompPresNext', 'btnCompPresClose', 'compPresDots', 'compPresChartCanvas'
+    ];
+    const elMap = new Map(ids.map(id => [id, makeMockEl(id)]));
+    elMap.get('compMetricaSelect').value = 'valAprovado';
+    elMap.get('compNivelSigtapSelect').value = 'subgrupo';
+    elMap.get('compUnitsPresetSelect').value = 'all';
+    elMap.get('compSubgrupoFilterSelect').value = 'all';
+    elMap.get('compTopLimitSelect').value = '8';
+    elMap.get('comparativosPresentationOverlay').classList.add('hidden');
+    elMap.get('compFallbackBanner').classList.add('hidden');
+
+    const chartInstances = [];
+    class MockChart {
+        constructor(ctx, cfg) {
+            this.ctx = ctx;
+            this.config = cfg;
+            this.destroyed = false;
+            chartInstances.push(this);
+        }
+        destroy() { this.destroyed = true; }
+    }
+
+    const sandbox = {
+        console,
+        Chart: MockChart,
+        ARGOS_COLORS: {
+            blue: '#1565C0', green: '#2E7D32', red: '#C62828', orange: '#E65100', teal: '#00796B',
+            palette: ['#1565C0', '#2E7D32', '#E65100', '#6A1B9A', '#00796B', '#C62828']
+        },
+        APP_STATE: { data: SAMPLE_DATA_MULTI_CMP, filteredData: SAMPLE_DATA_MULTI_CMP, filters: {} },
+        SIGTAP_SUBGRUPOS: {
+            '0202': 'Diagnóstico em Laboratório Clínico',
+            '0205': 'Diagnóstico por Ultrassonografia',
+            '0301': 'Consultas / Atendimentos / Acompanhamentos'
+        },
+        SIGTAP_TABELA: {
+            '0301010072': { codigo: '0301010072', nome: 'CONSULTA MEDICA', vl_sa: 10, grupo: '03', subgrupo: '01' },
+            '0202010279': { codigo: '0202010279', nome: 'COLESTEROL', vl_sa: 1.85, grupo: '02', subgrupo: '02' },
+            '0205020046': { codigo: '0205020046', nome: 'ULTRASSONOGRAFIA', vl_sa: 37.95, grupo: '02', subgrupo: '05' }
+        },
+        getSigtapProcedimento(code) { return this.SIGTAP_TABELA[String(code || '').replace(/\D/g, '')] || null; },
+        classificarStatus: (pct) => ({ status: pct >= 95 ? 'EXCELENTE' : 'BOA', label: 'OK', cls: 'ok' }),
+        getFilteredData: () => SAMPLE_DATA_MULTI_CMP,
+        showToast() {},
+        document: {
+            addEventListener() {},
+            getElementById: (id) => elMap.get(id) || null,
+            querySelectorAll: () => [],
+            createElement: (tag) => makeMockEl(tag)
+        }
+    };
+    sandbox.window = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(engineSrc, sandbox);
+    vm.runInContext(modSrc, sandbox);
+    return { mod: sandbox.ComparativosModule, elMap, chartInstances, sandbox };
+}
+
+test('ComparativosModule renderiza KPIs, matriz, fallback e controla Modo Apresentacao (slides 1..5)', () => {
+    const { mod, elMap, chartInstances } = loadComparativosModule();
+    mod.init();
+    mod.render(SAMPLE_DATA_MULTI_CMP);
+
+    assert.equal(elMap.get('compKpiUnidades').textContent, '2');
+    assert.equal(elMap.get('compFallbackBanner').classList.contains('hidden'), true);
+    assert.match(elMap.get('compMatrizContainer').innerHTML, /HOSPITAL MUNICIPAL/);
+    assert.match(elMap.get('compMatrizContainer').innerHTML, /0301/);
+    assert.match(elMap.get('compTemporalTableContainer').innerHTML, /01\/2026/);
+    assert.equal(chartInstances.length >= 4, true);
+
+    // Fallback sem linhas mostra banner
+    mod.render({ unidades: SAMPLE_DATA_MULTI_CMP.unidades, faturamentoMensal: SAMPLE_DATA_MULTI_CMP.faturamentoMensal, linhas: [] });
+    assert.equal(elMap.get('compFallbackBanner').classList.contains('hidden'), false);
+
+    // Modo Apresentacao
+    mod.render(SAMPLE_DATA_MULTI_CMP);
+    mod.openPresentationMode();
+    assert.equal(elMap.get('comparativosPresentationOverlay').classList.contains('hidden'), false);
+    assert.equal(elMap.get('compPresSlideCounter').textContent, '1 / 5');
+    mod.nextSlide();
+    assert.equal(elMap.get('compPresSlideCounter').textContent, '2 / 5');
+    mod.prevSlide();
+    assert.equal(elMap.get('compPresSlideCounter').textContent, '1 / 5');
+    mod.closePresentationMode();
+    assert.equal(elMap.get('comparativosPresentationOverlay').classList.contains('hidden'), true);
+});
+

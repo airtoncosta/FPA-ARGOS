@@ -1,0 +1,818 @@
+/**
+ * ARGOS — comparativos-module.js
+ * Orquestrador visual da Sala de Situação (Comparativos Gerenciais)
+ * Gráficos Chart.js, Matriz Heatmap, Drill-down, Modo Apresentação e Exportações
+ */
+(function (root) {
+    'use strict';
+
+    const PALETTE = [
+        '#1565C0', '#2E7D32', '#E65100', '#6A1B9A', '#00796B',
+        '#C62828', '#283593', '#F9A825', '#0277BD', '#558B2F',
+        '#AD1457', '#00838F', '#4E342E', '#37474F', '#7B1FA2'
+    ];
+
+    const state = {
+        initialized: false,
+        metric: 'valAprovado',
+        nivel: 'subgrupo',
+        unitsPreset: 'all',
+        customUnitIds: [],
+        subgrupoFilter: 'all',
+        compBase: '',
+        compComparada: '',
+        topLimit: 8,
+        stackedPctMode: false,
+        matrixPctMode: false,
+        lastData: null,
+        lastSnapshot: null,
+        charts: {},
+        presCharts: [],
+        presSlide: 0,
+        presOpen: false
+    };
+
+    function $(id) {
+        return typeof document !== 'undefined' ? document.getElementById(id) : null;
+    }
+
+    function escapeHtml(str) {
+        return String(str == null ? '' : str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    function fmtMoeda(val) {
+        return (Number(val) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    }
+
+    function fmtNum(val) {
+        return Math.round(Number(val) || 0).toLocaleString('pt-BR');
+    }
+
+    function fmtPct(val) {
+        return `${(Number(val) || 0).toFixed(1).replace('.', ',')}%`;
+    }
+
+    function isQtyMetric(metric) {
+        return metric === 'qtdAprovada' || metric === 'qtdApresentada' || metric === 'qtdGlosada';
+    }
+
+    function isPctMetric(metric) {
+        return metric === 'pctAprovacaoVal' || metric === 'pctAprovacaoQtd';
+    }
+
+    function fmtMetric(val, metric = state.metric) {
+        if (isPctMetric(metric)) return fmtPct(val);
+        if (isQtyMetric(metric)) return fmtNum(val);
+        return fmtMoeda(val);
+    }
+
+    function metricLabel(metric = state.metric) {
+        const labels = {
+            valAprovado: 'Valor Aprovado (R$)',
+            valApresentado: 'Valor Apresentado (R$)',
+            valGlosado: 'Valor Glosado (R$)',
+            qtdAprovada: 'Quantidade Aprovada',
+            pctAprovacaoVal: '% Aprovação Financeira'
+        };
+        return labels[metric] || 'Valor Aprovado (R$)';
+    }
+
+    function destroyChart(key) {
+        if (state.charts[key] && typeof state.charts[key].destroy === 'function') {
+            state.charts[key].destroy();
+        }
+        delete state.charts[key];
+    }
+
+    function destroyPresCharts() {
+        state.presCharts.forEach(c => {
+            if (c && typeof c.destroy === 'function') c.destroy();
+        });
+        state.presCharts = [];
+    }
+
+    function bindControl(id, ev, handler) {
+        const el = $(id);
+        if (el && typeof el.addEventListener === 'function') {
+            el.addEventListener(ev, handler);
+        }
+    }
+
+    function init() {
+        if (state.initialized) return;
+        state.initialized = true;
+
+        bindControl('compMetricaSelect', 'change', (e) => {
+            state.metric = e.target.value || 'valAprovado';
+            render(state.lastData);
+        });
+        bindControl('compNivelSigtapSelect', 'change', (e) => {
+            state.nivel = e.target.value === 'grupo' ? 'grupo' : 'subgrupo';
+            state.subgrupoFilter = 'all';
+            render(state.lastData);
+        });
+        bindControl('compUnitsPresetSelect', 'change', (e) => {
+            state.unitsPreset = e.target.value || 'all';
+            const manualPanel = $('compUnitsManualPanel');
+            if (manualPanel) {
+                manualPanel.classList.toggle('hidden', state.unitsPreset !== 'custom');
+            }
+            render(state.lastData);
+        });
+        bindControl('compSubgrupoFilterSelect', 'change', (e) => {
+            state.subgrupoFilter = e.target.value || 'all';
+            render(state.lastData);
+        });
+        bindControl('compCompetenciaBase', 'change', (e) => {
+            state.compBase = e.target.value || '';
+            render(state.lastData);
+        });
+        bindControl('compCompetenciaComparada', 'change', (e) => {
+            state.compComparada = e.target.value || '';
+            render(state.lastData);
+        });
+        bindControl('compTopLimitSelect', 'change', (e) => {
+            const v = e.target.value;
+            state.topLimit = v === 'all' ? 999 : (parseInt(v, 10) || 8);
+            render(state.lastData);
+        });
+
+        bindControl('btnCompStackedAbs', 'click', () => {
+            state.stackedPctMode = false;
+            $('btnCompStackedAbs')?.classList.add('active');
+            $('btnCompStackedPct')?.classList.remove('active');
+            if (state.lastSnapshot) renderChartSubgrupoStacked(state.lastSnapshot.matriz);
+        });
+        bindControl('btnCompStackedPct', 'click', () => {
+            state.stackedPctMode = true;
+            $('btnCompStackedPct')?.classList.add('active');
+            $('btnCompStackedAbs')?.classList.remove('active');
+            if (state.lastSnapshot) renderChartSubgrupoStacked(state.lastSnapshot.matriz);
+        });
+
+        bindControl('btnCompMatrixVal', 'click', () => {
+            state.matrixPctMode = false;
+            $('btnCompMatrixVal')?.classList.add('active');
+            $('btnCompMatrixPct')?.classList.remove('active');
+            if (state.lastSnapshot) renderMatrizTable(state.lastSnapshot.matriz);
+        });
+        bindControl('btnCompMatrixPct', 'click', () => {
+            state.matrixPctMode = true;
+            $('btnCompMatrixPct')?.classList.add('active');
+            $('btnCompMatrixVal')?.classList.remove('active');
+            if (state.lastSnapshot) renderMatrizTable(state.lastSnapshot.matriz);
+        });
+
+        bindControl('btnCompSelectAllUnits', 'click', () => {
+            const list = $('compUnitsManualList');
+            if (!list) return;
+            const inputs = list.querySelectorAll('input[type="checkbox"]');
+            state.customUnitIds = [];
+            inputs.forEach(inp => {
+                inp.checked = true;
+                state.customUnitIds.push(inp.value);
+            });
+            render(state.lastData);
+        });
+        bindControl('btnCompClearUnits', 'click', () => {
+            const list = $('compUnitsManualList');
+            if (!list) return;
+            list.querySelectorAll('input[type="checkbox"]').forEach(inp => { inp.checked = false; });
+            state.customUnitIds = [];
+            render(state.lastData);
+        });
+
+        bindControl('btnCloseCompDrilldown', 'click', () => {
+            $('modalComparativoDrilldown')?.classList.add('hidden');
+        });
+        bindControl('btnCompApresentacao', 'click', openPresentationMode);
+        bindControl('btnCompPresPrev', 'click', prevSlide);
+        bindControl('btnCompPresNext', 'click', nextSlide);
+        bindControl('btnCompPresClose', 'click', closePresentationMode);
+        bindControl('btnCompExportPDF', 'click', () => {
+            if (typeof api.exportPDF === 'function') api.exportPDF();
+        });
+        bindControl('btnCompExportExcel', 'click', () => {
+            if (typeof api.exportExcel === 'function') api.exportExcel();
+        });
+
+        if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+            document.addEventListener('keydown', (e) => {
+                if (!state.presOpen) return;
+                if (e.key === 'Escape') closePresentationMode();
+                if (e.key === 'ArrowRight') nextSlide();
+                if (e.key === 'ArrowLeft') prevSlide();
+            });
+        }
+    }
+
+    function resolveSelectedUnitIds(baseData) {
+        if (!baseData) return [];
+        const engine = root.ComparativosEngine;
+        const baseComp = engine.buildComparativoUnidades(baseData, { metric: state.metric });
+        const allUnits = baseComp.unidades || [];
+        if (state.unitsPreset === 'top5') return allUnits.slice(0, 5).map(u => u.id);
+        if (state.unitsPreset === 'top10') return allUnits.slice(0, 10).map(u => u.id);
+        if (state.unitsPreset === 'custom' && state.customUnitIds.length > 0) return state.customUnitIds;
+        return [];
+    }
+
+    function populateLocalControls(baseData, engine) {
+        // Competências
+        const cmps = engine.listCompetenciasOrdenadas(baseData);
+        const selBase = $('compCompetenciaBase');
+        const selComp = $('compCompetenciaComparada');
+        if (selBase && selComp) {
+            if (!state.compBase || !cmps.includes(state.compBase)) {
+                state.compBase = cmps.length >= 2 ? cmps[cmps.length - 2] : (cmps[0] || '');
+            }
+            if (!state.compComparada || !cmps.includes(state.compComparada)) {
+                state.compComparada = cmps.length >= 1 ? cmps[cmps.length - 1] : '';
+            }
+            const optsHtml = cmps.length === 0
+                ? '<option value="">Sem competências</option>'
+                : cmps.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+            selBase.innerHTML = optsHtml;
+            selComp.innerHTML = optsHtml;
+            selBase.value = state.compBase;
+            selComp.value = state.compComparada;
+        }
+
+        // Subgrupos / Grupos disponíveis no recorte
+        const selSub = $('compSubgrupoFilterSelect');
+        if (selSub) {
+            const matAll = engine.buildMatrizUnidadeSubgrupo(baseData, { nivel: state.nivel, metric: state.metric });
+            const cols = matAll.columns || [];
+            selSub.innerHTML = '<option value="all">Todos do Recorte</option>' +
+                cols.map(c => `<option value="${escapeHtml(c.codigo)}">${escapeHtml(c.codigo)} — ${escapeHtml(c.nome)}</option>`).join('');
+            selSub.value = (state.subgrupoFilter !== 'all' && cols.some(c => c.codigo === state.subgrupoFilter))
+                ? state.subgrupoFilter
+                : 'all';
+        }
+
+        // Lista manual de unidades
+        const manualList = $('compUnitsManualList');
+        if (manualList) {
+            const baseUnits = (engine.buildComparativoUnidades(baseData, { metric: state.metric }).unidades) || [];
+            if (state.customUnitIds.length === 0 && baseUnits.length > 0) {
+                state.customUnitIds = baseUnits.slice(0, 5).map(u => String(u.id));
+            }
+            const checkedSet = new Set(state.customUnitIds.map(String));
+            manualList.innerHTML = baseUnits.map(u => `
+                <label class="comp-unit-check">
+                    <input type="checkbox" value="${escapeHtml(u.id)}" ${checkedSet.has(String(u.id)) ? 'checked' : ''}>
+                    <span>${escapeHtml(u.nome)}</span>
+                </label>
+            `).join('');
+            manualList.querySelectorAll('input[type="checkbox"]').forEach(chk => {
+                chk.addEventListener('change', () => {
+                    state.customUnitIds = Array.from(manualList.querySelectorAll('input[type="checkbox"]:checked')).map(i => i.value);
+                    render(state.lastData);
+                });
+            });
+        }
+    }
+
+    function renderKpisAndInsights(snapshot) {
+        const compUnits = snapshot.comparativoUnidades;
+        const t = compUnits.totais || {};
+        const cols = (snapshot.matriz && snapshot.matriz.columns) || [];
+        const temp = snapshot.temporal || {};
+        const ins = snapshot.insights || {};
+
+        const setEl = (id, text) => {
+            const el = $(id);
+            if (el) el.textContent = text;
+        };
+
+        setEl('compKpiUnidades', fmtNum((compUnits.unidades || []).length));
+        setEl('compKpiSubgrupos', `${cols.length} ${state.nivel === 'grupo' ? 'grupos' : 'subgrupos'} ativos`);
+        setEl('compKpiValAprovado', fmtMoeda(t.valAprovado));
+        setEl('compKpiQtdAprovada', `${fmtNum(t.qtdAprovada)} procedimentos aprovados`);
+        setEl('compKpiValGlosado', fmtMoeda(t.valGlosado));
+        setEl('compKpiPctAprovacao', `${fmtPct(t.pctAprovacaoVal)} de aprovação financeira`);
+
+        const totalBase = (temp.porUnidade || []).reduce((s, u) => s + (u.valBase || 0), 0);
+        const totalComp = (temp.porUnidade || []).reduce((s, u) => s + (u.valComparada || 0), 0);
+        const deltaTotalAbs = totalComp - totalBase;
+        const deltaTotalPct = totalBase > 0 ? ((deltaTotalAbs / totalBase) * 100) : null;
+        const deltaText = deltaTotalPct !== null
+            ? `${deltaTotalAbs >= 0 ? '+' : ''}${deltaTotalPct.toFixed(1).replace('.', ',')}%`
+            : fmtMetric(deltaTotalAbs);
+
+        setEl('compKpiDeltaTemporal', temp.competencias && temp.competencias.length >= 2 ? deltaText : '—');
+        setEl('compKpiDeltaPeriodo', temp.compBase && temp.compComparada
+            ? `${temp.compBase} → ${temp.compComparada}`
+            : 'Importe ≥ 2 competências');
+
+        const strip = $('compInsightsStrip');
+        if (!strip) return;
+
+        const cards = [];
+        if (ins.liderFaturamento) {
+            cards.push({
+                cls: 'is-green',
+                tag: 'Líder em Faturamento',
+                title: ins.liderFaturamento.nome,
+                meta: `${fmtMoeda(ins.liderFaturamento.valAprovado)} (${fmtPct(ins.liderFaturamento.pctParticipacao)} do total)`
+            });
+        }
+        if (ins.subgrupoLider) {
+            cards.push({
+                cls: 'is-teal',
+                tag: state.nivel === 'grupo' ? 'Grupo SIGTAP Líder' : 'Subgrupo SIGTAP Líder',
+                title: `${ins.subgrupoLider.codigo} — ${ins.subgrupoLider.nome}`,
+                meta: `${fmtMetric(ins.subgrupoLider.total)} (${fmtPct(ins.subgrupoLider.pctGeral)} do recorte)`
+            });
+        }
+        if (ins.maiorCrescimento) {
+            const pct = ins.maiorCrescimento.deltaPct !== null ? ` (${ins.maiorCrescimento.deltaPct > 0 ? '+' : ''}${ins.maiorCrescimento.deltaPct.toFixed(1).replace('.', ',')}%)` : ' (Novo)';
+            cards.push({
+                cls: 'is-green',
+                tag: 'Maior Expansão Temporal',
+                title: ins.maiorCrescimento.nome,
+                meta: `+${fmtMetric(ins.maiorCrescimento.deltaAbs)}${pct}`
+            });
+        }
+        if (ins.maiorQueda) {
+            const pct = ins.maiorQueda.deltaPct !== null ? ` (${ins.maiorQueda.deltaPct.toFixed(1).replace('.', ',')}%)` : '';
+            cards.push({
+                cls: 'is-orange',
+                tag: 'Maior Retração Temporal',
+                title: ins.maiorQueda.nome,
+                meta: `${fmtMetric(ins.maiorQueda.deltaAbs)}${pct}`
+            });
+        }
+        if (ins.maiorGlosa) {
+            cards.push({
+                cls: 'is-red',
+                tag: 'Maior Volume de Glosa',
+                title: ins.maiorGlosa.nome,
+                meta: `${fmtMoeda(ins.maiorGlosa.valGlosado)} (${fmtPct(ins.maiorGlosa.pctGlosaVal)} glosado)`
+            });
+        }
+
+        strip.innerHTML = cards.map(c => `
+            <div class="comp-insight-card ${c.cls}">
+                <div class="comp-insight-tag">${escapeHtml(c.tag)}</div>
+                <div class="comp-insight-title" title="${escapeHtml(c.title)}">${escapeHtml(c.title)}</div>
+                <div class="comp-insight-meta">${escapeHtml(c.meta)}</div>
+            </div>
+        `).join('');
+    }
+
+    function createChart(canvasId, config, trackInPres = false) {
+        if (typeof root.Chart !== 'function') return null;
+        const canvas = typeof canvasId === 'string' ? $(canvasId) : canvasId;
+        if (!canvas) return null;
+        if (typeof canvasId === 'string' && !trackInPres) destroyChart(canvasId);
+        const instance = new root.Chart(canvas, config);
+        if (typeof canvasId === 'string' && !trackInPres) {
+            state.charts[canvasId] = instance;
+        } else if (trackInPres) {
+            state.presCharts.push(instance);
+        }
+        return instance;
+    }
+
+    function buildChartUnidadesBarConfig(compUnits) {
+        const units = (compUnits.unidades || []).slice(0, 15);
+        const labels = units.map(u => u.nome.length > 26 ? `${u.nome.slice(0, 24)}…` : u.nome);
+        if (isQtyMetric(state.metric)) {
+            return {
+                type: 'bar',
+                data: {
+                    labels,
+                    datasets: [
+                        { label: 'Qtd. Apresentada', data: units.map(u => u.qtdApresentada), backgroundColor: 'rgba(21,101,192,0.75)' },
+                        { label: 'Qtd. Aprovada', data: units.map(u => u.qtdAprovada), backgroundColor: '#2E7D32' },
+                        { label: 'Qtd. Glosada', data: units.map(u => u.qtdGlosada), backgroundColor: '#C62828' }
+                    ]
+                },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'top' } } }
+            };
+        }
+        return {
+            type: 'bar',
+            data: {
+                labels,
+                datasets: [
+                    { label: 'Apresentado (R$)', data: units.map(u => u.valApresentado), backgroundColor: 'rgba(21,101,192,0.75)' },
+                    { label: 'Aprovado (R$)', data: units.map(u => u.valAprovado), backgroundColor: '#2E7D32' },
+                    { label: 'Glosado (R$)', data: units.map(u => u.valGlosado), backgroundColor: '#C62828' }
+                ]
+            },
+            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'top' } } }
+        };
+    }
+
+    function buildChartEficienciaScatterConfig(compUnits) {
+        const units = compUnits.unidades || [];
+        return {
+            type: 'scatter',
+            data: {
+                datasets: [{
+                    label: 'Unidades (Volume Aprovado R$ × % Aprovação)',
+                    data: units.map(u => ({ x: u.valAprovado, y: u.pctAprovacaoVal, nome: u.nome })),
+                    backgroundColor: units.map(u => u.pctAprovacaoVal >= 95 ? '#2E7D32' : (u.pctAprovacaoVal >= 80 ? '#0277BD' : '#C62828')),
+                    pointRadius: 7,
+                    pointHoverRadius: 9
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    x: { title: { display: true, text: 'Valor Aprovado (R$)' } },
+                    y: { title: { display: true, text: '% Aprovação' }, min: 0, max: 105 }
+                },
+                plugins: {
+                    tooltip: {
+                        callbacks: {
+                            label: (ctx) => {
+                                const pt = ctx.raw || {};
+                                return `${pt.nome || ''}: ${fmtMoeda(pt.x)} (${fmtPct(pt.y)})`;
+                            }
+                        }
+                    }
+                }
+            }
+        };
+    }
+
+    function buildChartSubgrupoStackedConfig(matriz) {
+        const compact = root.ComparativosEngine.compactMatrizTopColumns(matriz, state.topLimit);
+        const rows = (compact.rows || []).slice(0, 15);
+        const cols = compact.columns || [];
+        const labels = rows.map(r => r.unidadeNome.length > 26 ? `${r.unidadeNome.slice(0, 24)}…` : r.unidadeNome);
+
+        const datasets = cols.map((col, idx) => ({
+            label: col.codigo === 'OUTROS' ? col.nome : `${col.codigo} ${col.nome.slice(0, 24)}`,
+            data: rows.map(r => {
+                const cell = r.cells[col.codigo];
+                if (!cell) return 0;
+                return state.stackedPctMode ? (cell.pctUnidade || 0) : (cell.value || 0);
+            }),
+            backgroundColor: col.codigo === 'OUTROS' ? '#94A3B8' : PALETTE[idx % PALETTE.length]
+        }));
+
+        return {
+            type: 'bar',
+            data: { labels, datasets },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    x: { stacked: true },
+                    y: { stacked: true, max: state.stackedPctMode ? 100 : undefined }
+                },
+                plugins: { legend: { position: 'bottom' } }
+            }
+        };
+    }
+
+    function buildChartTemporalConfig(temporal) {
+        if (temporal && temporal.hasDetailedLines && (temporal.porUnidade || []).length > 0) {
+            const units = temporal.porUnidade.slice(0, 12);
+            return {
+                type: 'bar',
+                data: {
+                    labels: units.map(u => u.nome.length > 24 ? `${u.nome.slice(0, 22)}…` : u.nome),
+                    datasets: [
+                        { label: `Base (${temporal.compBase || 'A'})`, data: units.map(u => u.valBase), backgroundColor: '#94A3B8' },
+                        { label: `Comparada (${temporal.compComparada || 'B'})`, data: units.map(u => u.valComparada), backgroundColor: '#1565C0' }
+                    ]
+                },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'top' } } }
+            };
+        }
+        const serie = (temporal && temporal.serieMensalGeral) || [];
+        return {
+            type: 'line',
+            data: {
+                labels: serie.map(s => s.competencia),
+                datasets: [{ label: metricLabel(), data: serie.map(s => s.value), borderColor: '#1565C0', tension: 0.3 }]
+            },
+            options: { responsive: true, maintainAspectRatio: false }
+        };
+    }
+
+    function renderChartSubgrupoStacked(matriz) {
+        createChart('chartCompSubgrupoStacked', buildChartSubgrupoStackedConfig(matriz));
+    }
+
+    function renderMatrizTable(matriz) {
+        const container = $('compMatrizContainer');
+        if (!container) return;
+
+        if (!matriz || !matriz.hasDetailedLines || (matriz.rows || []).length === 0) {
+            container.innerHTML = '<div style="padding:1.25rem;color:#64748b;">Sem linhas detalhadas suficientes para montar a matriz Unidade × Subgrupo no recorte atual.</div>';
+            return;
+        }
+
+        const compact = root.ComparativosEngine.compactMatrizTopColumns(matriz, state.topLimit);
+        const cols = compact.columns || [];
+        const rows = compact.rows || [];
+        const maxVal = compact.maxCellValue || 1;
+
+        const headerCols = cols.map(c => `<th title="${escapeHtml(c.nome)}">${escapeHtml(c.codigo)}<br><small style="font-weight:400;color:#64748b;">${escapeHtml(c.nome.slice(0, 18))}${c.nome.length > 18 ? '…' : ''}</small></th>`).join('');
+        const bodyRows = rows.map(r => {
+            const tds = cols.map(c => {
+                const cell = r.cells[c.codigo] || { value: 0, pctUnidade: 0 };
+                const ratio = maxVal > 0 ? Math.min(1, (cell.value || 0) / maxVal) : 0;
+                const bg = cell.value > 0 ? `rgba(21, 101, 192, ${(0.06 + ratio * 0.34).toFixed(2)})` : 'transparent';
+                const text = state.matrixPctMode ? fmtPct(cell.pctUnidade) : fmtMetric(cell.value);
+                return `<td class="comp-matrix-cell" data-unit="${escapeHtml(r.unidadeId)}" data-col="${escapeHtml(c.codigo)}" style="background:${bg};">${escapeHtml(text)}</td>`;
+            }).join('');
+            return `<tr>
+                <td title="${escapeHtml(r.unidadeNome)}">${escapeHtml(r.unidadeNome)}</td>
+                ${tds}
+                <td class="comp-matrix-total-col" style="text-align:right;">${escapeHtml(state.matrixPctMode ? '100,0%' : fmtMetric(r.total))}</td>
+            </tr>`;
+        }).join('');
+
+        const totalCols = cols.map(c => `<td style="text-align:right;">${escapeHtml(state.matrixPctMode ? fmtPct(c.pctGeral) : fmtMetric(c.total))}</td>`).join('');
+
+        container.innerHTML = `
+            <table class="comp-matrix-table">
+                <thead>
+                    <tr>
+                        <th>Unidade de Saúde</th>
+                        ${headerCols}
+                        <th class="comp-matrix-total-col">Total Unidade</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${bodyRows}
+                    <tr class="comp-matrix-total-row">
+                        <td>Total Geral</td>
+                        ${totalCols}
+                        <td style="text-align:right;">${escapeHtml(fmtMetric(compact.totalGeral))}</td>
+                    </tr>
+                </tbody>
+            </table>
+        `;
+
+        container.querySelectorAll('.comp-matrix-cell').forEach(td => {
+            td.addEventListener('click', () => {
+                openCellDrilldown(td.dataset.unit, td.dataset.col);
+            });
+        });
+    }
+
+    function openCellDrilldown(unidadeId, colCode) {
+        const snapshot = state.lastSnapshot;
+        if (!snapshot || !snapshot.matriz) return;
+        const row = (snapshot.matriz.rows || []).find(r => String(r.unidadeId) === String(unidadeId));
+        if (!row) return;
+
+        const modal = $('modalComparativoDrilldown');
+        const titleEl = $('compDrilldownTitle');
+        const subEl = $('compDrilldownSubtitle');
+        const bodyEl = $('compDrilldownBody');
+        if (!modal || !bodyEl) return;
+
+        if (colCode === 'OUTROS') {
+            if (titleEl) titleEl.textContent = `${row.unidadeNome} — Subgrupos Agrupados em "Outros"`;
+            if (subEl) subEl.textContent = 'Aumente o limite em "Top Matriz" para inspecionar individualmente.';
+            bodyEl.innerHTML = '<p style="color:#475569;">Selecione "Todos" no filtro <strong>Top Matriz</strong> para visualizar e abrir cada subgrupo separadamente.</p>';
+            modal.classList.remove('hidden');
+            return;
+        }
+
+        const col = (snapshot.matriz.columns || []).find(c => String(c.codigo) === String(colCode));
+        const cell = row.cells[colCode];
+        if (!cell) return;
+
+        if (titleEl) titleEl.textContent = `${row.unidadeNome}`;
+        if (subEl) subEl.textContent = `${col ? `${col.codigo} — ${col.nome}` : colCode} | ${fmtMoeda(cell.valAprovado)} (${fmtNum(cell.qtdAprovada)} aprovados)`;
+
+        const procs = cell.procedimentos || [];
+        bodyEl.innerHTML = procs.length === 0
+            ? '<p style="color:#64748b;">Nenhum procedimento detalhado nesta interseção.</p>'
+            : `<table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Código</th>
+                        <th>Procedimento SIGTAP</th>
+                        <th class="text-right">Qtd. Aprov.</th>
+                        <th class="text-right">Valor Aprovado</th>
+                        <th class="text-right">Glosado</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${procs.map(p => `
+                        <tr>
+                            <td class="table-code">${escapeHtml(p.codigo)}</td>
+                            <td>${escapeHtml(p.descricao)}</td>
+                            <td class="text-right">${escapeHtml(fmtNum(p.qtdAprovada))}</td>
+                            <td class="text-right">${escapeHtml(fmtMoeda(p.valAprovado))}</td>
+                            <td class="text-right">${escapeHtml(fmtMoeda(p.valGlosado))}</td>
+                        </tr>
+                    `).join('')}
+                </tbody>
+            </table>`;
+
+        modal.classList.remove('hidden');
+    }
+
+    function renderDeltaBadge(row) {
+        if (row.novo) return '<span class="comp-delta-badge comp-delta-new">Novo</span>';
+        if (row.deltaAbs > 0) {
+            const pct = row.deltaPct !== null ? ` (+${row.deltaPct.toFixed(1).replace('.', ',')}%)` : '';
+            return `<span class="comp-delta-badge comp-delta-up">▲ +${escapeHtml(fmtMetric(row.deltaAbs))}${escapeHtml(pct)}</span>`;
+        }
+        if (row.deltaAbs < 0) {
+            const pct = row.deltaPct !== null ? ` (${row.deltaPct.toFixed(1).replace('.', ',')}%)` : '';
+            return `<span class="comp-delta-badge comp-delta-down">▼ ${escapeHtml(fmtMetric(row.deltaAbs))}${escapeHtml(pct)}</span>`;
+        }
+        return '<span class="comp-delta-badge comp-delta-neutral">0,0%</span>';
+    }
+
+    function renderTemporalTables(temporal) {
+        const container = $('compTemporalTableContainer');
+        if (!container) return;
+
+        if (!temporal || !temporal.hasDetailedLines || (temporal.competencias || []).length < 2) {
+            container.innerHTML = '<div style="padding:1.25rem;color:#64748b;">Importe ao menos 2 competências com linhas detalhadas para comparar variações entre períodos.</div>';
+            return;
+        }
+
+        const buildTable = (title, items, labelKey) => `
+            <div>
+                <h4 style="margin:0 0 0.65rem;color:#0A4B8C;font-size:0.9rem;">${escapeHtml(title)} (${escapeHtml(temporal.compBase)} → ${escapeHtml(temporal.compComparada)})</h4>
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Descrição</th>
+                            <th class="text-right">${escapeHtml(temporal.compBase)}</th>
+                            <th class="text-right">${escapeHtml(temporal.compComparada)}</th>
+                            <th class="text-right">Variação</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${items.slice(0, 15).map(item => `
+                            <tr>
+                                <td>${escapeHtml(labelKey === 'sub' ? `${item.codigo} — ${item.nome}` : item.nome)}</td>
+                                <td class="text-right">${escapeHtml(fmtMetric(item.valBase))}</td>
+                                <td class="text-right">${escapeHtml(fmtMetric(item.valComparada))}</td>
+                                <td class="text-right">${renderDeltaBadge(item)}</td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            </div>
+        `;
+
+        container.innerHTML =
+            buildTable('Variação por Unidade', temporal.porUnidade || [], 'unit') +
+            buildTable(state.nivel === 'grupo' ? 'Variação por Grupo SIGTAP' : 'Variação por Subgrupo SIGTAP', temporal.porSubgrupo || [], 'sub');
+    }
+
+    function render(data) {
+        const engine = root.ComparativosEngine;
+        if (!engine) return;
+        const baseData = data || (typeof root.getFilteredData === 'function' ? root.getFilteredData() : null) || (root.APP_STATE && root.APP_STATE.filteredData);
+        if (!baseData) return;
+        state.lastData = baseData;
+
+        populateLocalControls(baseData, engine);
+
+        const unitIds = resolveSelectedUnitIds(baseData);
+        const subgrupoCodes = state.subgrupoFilter && state.subgrupoFilter !== 'all' ? [state.subgrupoFilter] : [];
+        const snapshot = engine.buildComparativosSnapshot(baseData, {
+            metric: state.metric,
+            nivel: state.nivel,
+            unitIds,
+            subgrupoCodes,
+            compBase: state.compBase,
+            compComparada: state.compComparada
+        });
+        state.lastSnapshot = snapshot;
+
+        const banner = $('compFallbackBanner');
+        if (banner) {
+            banner.classList.toggle('hidden', Boolean(snapshot.comparativoUnidades.hasDetailedLines));
+        }
+
+        renderKpisAndInsights(snapshot);
+        createChart('chartCompUnidadesBar', buildChartUnidadesBarConfig(snapshot.comparativoUnidades));
+        createChart('chartCompEficienciaScatter', buildChartEficienciaScatterConfig(snapshot.comparativoUnidades));
+        renderChartSubgrupoStacked(snapshot.matriz);
+        createChart('chartCompTemporal', buildChartTemporalConfig(snapshot.temporal));
+        renderMatrizTable(snapshot.matriz);
+        renderTemporalTables(snapshot.temporal);
+    }
+
+    const SLIDE_TITLES = [
+        '1. Panorama Executivo & Destaques da Rede',
+        '2. Confronto Visual entre Unidades Executoras',
+        '3. Composição por Subgrupos SIGTAP',
+        '4. Matriz Comparativa (Unidade × Subgrupo)',
+        '5. Evolução e Variação Temporal entre Competências'
+    ];
+
+    function renderPresentationSlide() {
+        const snapshot = state.lastSnapshot;
+        const body = $('compPresBody');
+        const titleEl = $('compPresSlideTitle');
+        const counterEl = $('compPresSlideCounter');
+        const dotsEl = $('compPresDots');
+        const metaEl = $('compPresHeaderMeta');
+        if (!body || !snapshot) return;
+
+        const slideIdx = Math.max(0, Math.min(SLIDE_TITLES.length - 1, state.presSlide));
+        state.presSlide = slideIdx;
+
+        if (titleEl) titleEl.textContent = SLIDE_TITLES[slideIdx];
+        if (counterEl) counterEl.textContent = `${slideIdx + 1} / ${SLIDE_TITLES.length}`;
+        if (metaEl && state.lastData) {
+            metaEl.textContent = `${state.lastData.municipio || 'Município'} - ${state.lastData.uf || ''} | Métrica: ${metricLabel()}`;
+        }
+        if (dotsEl) {
+            dotsEl.innerHTML = SLIDE_TITLES.map((_, i) => `<button type="button" class="comp-pres-dot ${i === slideIdx ? 'active' : ''}" data-slide="${i}"></button>`).join('');
+            dotsEl.querySelectorAll('.comp-pres-dot').forEach(dot => {
+                dot.addEventListener('click', () => {
+                    state.presSlide = parseInt(dot.dataset.slide, 10) || 0;
+                    renderPresentationSlide();
+                });
+            });
+        }
+
+        destroyPresCharts();
+
+        if (slideIdx === 0) {
+            const strip = $('compInsightsStrip');
+            const t = snapshot.comparativoUnidades.totais || {};
+            body.innerHTML = `
+                <div class="kpi-grid kpi-grid-4">
+                    <div class="kpi-card kpi-blue"><div class="kpi-body"><div class="kpi-label">Unidades</div><div class="kpi-value">${fmtNum((snapshot.comparativoUnidades.unidades || []).length)}</div></div></div>
+                    <div class="kpi-card kpi-green"><div class="kpi-body"><div class="kpi-label">Valor Aprovado</div><div class="kpi-value">${escapeHtml(fmtMoeda(t.valAprovado))}</div></div></div>
+                    <div class="kpi-card kpi-red"><div class="kpi-body"><div class="kpi-label">Valor Glosado</div><div class="kpi-value">${escapeHtml(fmtMoeda(t.valGlosado))}</div></div></div>
+                    <div class="kpi-card kpi-teal"><div class="kpi-body"><div class="kpi-label">% Aprovação</div><div class="kpi-value">${escapeHtml(fmtPct(t.pctAprovacaoVal))}</div></div></div>
+                </div>
+                <div class="comp-insights-strip">${strip ? strip.innerHTML : ''}</div>
+            `;
+            return;
+        }
+
+        if (slideIdx === 3) {
+            const mat = $('compMatrizContainer');
+            body.innerHTML = `<div class="comp-matrix-scroll" style="background:#fff;padding:1rem;border-radius:10px;border:1px solid #e2e8f0;">${mat ? mat.innerHTML : ''}</div>`;
+            return;
+        }
+
+        body.innerHTML = '<div style="background:#fff;padding:1.25rem;border-radius:12px;border:1px solid #e2e8f0;height:58vh;"><canvas id="compPresChartCanvas"></canvas></div>';
+        const canvas = $('compPresChartCanvas');
+        if (!canvas) return;
+        if (slideIdx === 1) createChart(canvas, buildChartUnidadesBarConfig(snapshot.comparativoUnidades), true);
+        if (slideIdx === 2) createChart(canvas, buildChartSubgrupoStackedConfig(snapshot.matriz), true);
+        if (slideIdx === 4) createChart(canvas, buildChartTemporalConfig(snapshot.temporal), true);
+    }
+
+    function openPresentationMode() {
+        const overlay = $('comparativosPresentationOverlay');
+        if (!overlay) return;
+        if (!state.lastSnapshot) render(state.lastData);
+        state.presOpen = true;
+        state.presSlide = 0;
+        overlay.classList.remove('hidden');
+        renderPresentationSlide();
+    }
+
+    function closePresentationMode() {
+        const overlay = $('comparativosPresentationOverlay');
+        if (overlay) overlay.classList.add('hidden');
+        state.presOpen = false;
+        destroyPresCharts();
+    }
+
+    function nextSlide() {
+        state.presSlide = (state.presSlide + 1) % SLIDE_TITLES.length;
+        renderPresentationSlide();
+    }
+
+    function prevSlide() {
+        state.presSlide = (state.presSlide - 1 + SLIDE_TITLES.length) % SLIDE_TITLES.length;
+        renderPresentationSlide();
+    }
+
+    const api = {
+        init,
+        render,
+        openPresentationMode,
+        closePresentationMode,
+        nextSlide,
+        prevSlide,
+        getState: () => ({ ...state })
+    };
+
+    root.ComparativosModule = api;
+    if (typeof module !== 'undefined' && module.exports) {
+        module.exports = api;
+    }
+})(typeof window !== 'undefined' ? window : globalThis);
