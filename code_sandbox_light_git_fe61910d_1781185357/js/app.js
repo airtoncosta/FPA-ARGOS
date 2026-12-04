@@ -426,6 +426,14 @@ async function renderLogoHistory() {
             img.src = base64;
             img.className = 'logo-history-item';
             if (activeLogo === base64) img.classList.add('active');
+            img.onerror = () => {
+                const fallback = document.createElement('div');
+                fallback.className = 'logo-history-fallback' + (activeLogo === base64 ? ' active' : '');
+                fallback.title = 'Logomarca salva';
+                fallback.innerHTML = '<i class="fas fa-image"></i>';
+                fallback.addEventListener('click', () => img.click());
+                img.replaceWith(fallback);
+            };
 
             const btnDelete = document.createElement('div');
             btnDelete.className = 'logo-history-delete';
@@ -4456,7 +4464,48 @@ async function registerImport(fileName, type, competencia) {
 
 async function renderArquivosManager() {
     updateLogoPreview();
-    
+
+    // Atualizar Resumo do Contexto (KPI Rail)
+    const kpiAnoEl = document.getElementById('arquivosKpiAno');
+    const kpiCompEl = document.getElementById('arquivosKpiCompetencias');
+    const kpiProcEl = document.getElementById('arquivosKpiProcedimentos');
+    const kpiValEl = document.getElementById('arquivosKpiValor');
+    const countSubEl = document.getElementById('arquivosCountSubtitle');
+
+    const datasetsList = Array.isArray(window.datasets) ? window.datasets : [];
+    const totalProcs = datasetsList.reduce((acc, d) => acc + Number(d?.resumo?.qtdAprovada || 0), 0);
+    const totalValor = datasetsList.reduce((acc, d) => acc + Number(d?.resumo?.valAprovado || 0), 0);
+    const anosSet = new Set(
+        datasetsList
+            .map(d => String(d?.competencia || '').split('/')[1])
+            .filter(y => y && /^\d{4}$/.test(y))
+    );
+    const anosOrdenados = Array.from(anosSet).sort();
+
+    if (kpiAnoEl) kpiAnoEl.textContent = anosOrdenados.length ? anosOrdenados.join('–') : '—';
+    if (kpiCompEl) kpiCompEl.textContent = `${datasetsList.length} ${datasetsList.length === 1 ? 'mês' : 'meses'}`;
+    if (kpiProcEl) kpiProcEl.textContent = totalProcs.toLocaleString('pt-BR');
+    if (kpiValEl) {
+        kpiValEl.textContent = 'R$ ' + totalValor.toLocaleString('pt-BR', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2
+        });
+    }
+
+    // Bind busca rápida da tabela (uma única vez)
+    const filtroInput = document.getElementById('filtroHistoricoArquivos');
+    if (filtroInput && !filtroInput.hasAttribute('data-bound')) {
+        filtroInput.addEventListener('input', () => {
+            const termo = filtroInput.value.trim().toLowerCase();
+            const rows = document.querySelectorAll('#tbodyHistoricoArquivos tr[data-search]');
+            rows.forEach(tr => {
+                const match = !termo || tr.dataset.search.includes(termo);
+                tr.style.display = match ? '' : 'none';
+            });
+        });
+        filtroInput.setAttribute('data-bound', 'true');
+    }
+
     // Tabela de Histórico de Arquivos de Faturamento SIA/SUS
     const tbody = document.getElementById('tbodyHistoricoArquivos');
     if (tbody) {
@@ -4469,14 +4518,21 @@ async function renderArquivosManager() {
                 return window.datasets.some(d => d.competencia === i.competencia);
             })
             .sort((a, b) => getCompetenciaSortValue(a.competencia) - getCompetenciaSortValue(b.competencia));
-        
+
+        if (countSubEl) {
+            countSubEl.textContent = faturamentos.length > 0
+                ? `${faturamentos.length} ${faturamentos.length === 1 ? 'arquivo carregado' : 'arquivos carregados'} no contexto atual`
+                : 'Nenhum arquivo carregado para este município';
+        }
+
         if (faturamentos.length === 0) {
-            tbody.innerHTML = `<tr><td colspan="6" class="text-center text-muted" style="padding: 15px;">Nenhum arquivo local correspondente a este município</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="6" class="text-center text-muted" style="padding: 1.25rem;">Nenhum arquivo local correspondente a este município</td></tr>`;
         } else {
+            const termoAtual = (filtroInput?.value || '').trim().toLowerCase();
             tbody.innerHTML = faturamentos.map(item => {
                 let totalQtd = '—';
                 let totalVal = 'R$ —';
-                
+
                 if (window.datasets) {
                     const ds = window.datasets.find(d => d.competencia === item.competencia);
                     if (ds && ds.resumo) {
@@ -4484,12 +4540,14 @@ async function renderArquivosManager() {
                         totalVal = 'R$ ' + ds.resumo.valAprovado.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
                     }
                 }
-                
+
                 // Ocultar botão de exclusão para Visitante ou Gerente
                 const userSession = JSON.parse(sessionStorage.getItem('argos_user') || localStorage.getItem('argos_user') || 'null');
                 const hideDelete = userSession && (userSession.role === 'VISITANTE' || userSession.role === 'GERENTE');
                 const safeCompetencia = escapeInlineArg(item.competencia || '');
                 const safeFileName = escapeInlineArg(item.fileName || 'arquivo.txt');
+                const searchKey = `${item.fileName || ''} ${item.competencia || ''} ${item.importDate || ''}`.toLowerCase().replace(/"/g, '&quot;');
+                const hiddenStyle = (termoAtual && !searchKey.includes(termoAtual)) ? ' style="display:none;"' : '';
                 const downloadBtnHtml = `
                     <button class="btn-download-file" onclick="downloadImportedFile('${safeCompetencia}', '${safeFileName}')" title="Baixar arquivo">
                         <i class="fas fa-download"></i>
@@ -4500,12 +4558,12 @@ async function renderArquivosManager() {
                         <i class="fas fa-trash-alt"></i>
                     </button>
                 `;
-                
+
                 return `
-                    <tr>
+                    <tr data-search="${searchKey}"${hiddenStyle}>
                         <td><strong>${item.fileName}</strong></td>
                         <td class="mono">${item.importDate}</td>
-                        <td><span class="status-badge-cell badge-boa" style="font-size: 0.68rem; padding: 2px 6px;">${item.competencia}</span></td>
+                        <td><span class="status-badge-cell badge-boa" style="font-size: 0.72rem; padding: 2px 8px;">${item.competencia}</span></td>
                         <td class="text-right mono">${totalQtd}</td>
                         <td class="text-right mono fw-bold text-green">${totalVal}</td>
                         <td class="text-center">
@@ -4519,9 +4577,162 @@ async function renderArquivosManager() {
             }).join('');
         }
     }
-    
+
     // Atualizar Painel de Bases na Nuvem
     renderPainelBasesNuvem();
+}
+
+window._nuvemUiState = window._nuvemUiState || {
+    expandedId: null,
+    yearByMun: {},
+    basesCache: []
+};
+
+window.toggleNuvemMunicipio = function(municipioId) {
+    window._nuvemUiState.expandedId = (window._nuvemUiState.expandedId === municipioId) ? null : municipioId;
+    renderListaBasesNuvemFromCache();
+};
+
+window.selectNuvemYear = function(municipioId, ano) {
+    window._nuvemUiState.yearByMun[municipioId] = ano;
+    renderListaBasesNuvemFromCache();
+};
+
+function renderListaBasesNuvemFromCache() {
+    const listEl = document.getElementById('listaBasesNuvem');
+    if (!listEl) return;
+    const basesToRender = window._nuvemUiState.basesCache || [];
+    if (basesToRender.length === 0) return;
+
+    const ativoId = window.MunicipioContext ? MunicipioContext.getAtivo()?.id : null;
+    const userStr = sessionStorage.getItem('argos_user') || localStorage.getItem('argos_user');
+    let isGerente = false;
+    if (userStr) {
+        try { isGerente = JSON.parse(userStr).role === 'GERENTE'; } catch (e) {}
+    }
+
+    const mesesOrdem = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
+
+    // Garante um município expandido por padrão (prioriza o ativo)
+    if (window._nuvemUiState.expandedId === undefined ||
+        (window._nuvemUiState.expandedId !== null && !basesToRender.some(b => b.id === window._nuvemUiState.expandedId))) {
+        window._nuvemUiState.expandedId = ativoId && basesToRender.some(b => b.id === ativoId)
+            ? ativoId
+            : basesToRender[0].id;
+    }
+
+    listEl.innerHTML = basesToRender.map(b => {
+        const isActive = ativoId === b.id;
+        const isExpanded = window._nuvemUiState.expandedId === b.id;
+        const competencias = Array.isArray(b.competencias) ? b.competencias : [];
+        const safeNome = escapeInlineArg(b.nome || '');
+        const safeId = escapeInlineArg(b.id || '');
+
+        // Descobrir anos presentes nas competências
+        const anosSet = new Set();
+        competencias.forEach(c => {
+            const parts = String(c).split('/');
+            if (parts.length === 2 && /^\d{4}$/.test(parts[1].trim())) {
+                anosSet.add(parts[1].trim());
+            }
+        });
+        const anosDisponiveis = Array.from(anosSet).sort();
+        if (anosDisponiveis.length === 0) {
+            anosDisponiveis.push(String(new Date().getFullYear()));
+        }
+        const anoSelecionado = window._nuvemUiState.yearByMun[b.id] && anosDisponiveis.includes(window._nuvemUiState.yearByMun[b.id])
+            ? window._nuvemUiState.yearByMun[b.id]
+            : anosDisponiveis[anosDisponiveis.length - 1];
+        const anoCurto = anoSelecionado.slice(-2);
+
+        const compSetAno = new Set(
+            competencias
+                .map(c => String(c).trim().toUpperCase())
+                .filter(c => c.endsWith('/' + anoSelecionado))
+        );
+
+        const yearTabsHtml = anosDisponiveis.length > 1
+            ? `<div class="nuvem-year-tabs" onclick="event.stopPropagation()">
+                ${anosDisponiveis.map(ano => `
+                    <button type="button" class="nuvem-year-pill ${ano === anoSelecionado ? 'active' : ''}" onclick="selectNuvemYear('${safeId}', '${ano}')">${ano}</button>
+                `).join('')}
+               </div>`
+            : '';
+
+        const tilesHtml = mesesOrdem.map(mes => {
+            const fullComp = `${mes}/${anoSelecionado}`;
+            const labelCurto = `${mes}/${anoCurto}`;
+            const loaded = compSetAno.has(fullComp);
+            if (loaded) {
+                return `
+                    <div class="nuvem-month-tile loaded">
+                        <span class="nuvem-month-label">${labelCurto}</span>
+                        <span class="nuvem-month-status"><i class="fas fa-check"></i> OK</span>
+                        ${!isGerente ? `
+                        <button type="button" class="nuvem-tile-delete" title="Excluir competência ${fullComp}" onclick="event.stopPropagation(); confirmarExclusaoCompetenciaNuvem('${safeId}', '${safeNome}', '${fullComp}')">&times;</button>
+                        ` : ''}
+                    </div>
+                `;
+            }
+            if (isGerente) {
+                return `
+                    <div class="nuvem-month-tile empty readonly">
+                        <span class="nuvem-month-label">${labelCurto}</span>
+                        <span class="nuvem-month-cta">Sem envio</span>
+                    </div>
+                `;
+            }
+            return `
+                <button type="button" class="nuvem-month-tile empty" title="Importar competência ${fullComp}" onclick="event.stopPropagation(); adicionarMaisArquivos('${safeId}')">
+                    <span class="nuvem-month-label">${labelCurto}</span>
+                    <span class="nuvem-month-cta">+ Enviar</span>
+                </button>
+            `;
+        }).join('');
+
+        return `
+            <div class="db-nuvem-item ${isActive ? 'is-active' : ''}">
+                <div class="db-nuvem-row-header" onclick="${isActive ? `toggleNuvemMunicipio('${safeId}')` : `carregarBaseNuvem('${safeId}')`}">
+                    <div class="db-nuvem-title-wrap">
+                        <div class="db-nuvem-title">
+                            <span>${b.nome} — ${b.uf}</span>
+                            ${isActive ? '<span class="db-nuvem-status-pill">Nuvem Sincronizada</span>' : ''}
+                        </div>
+                        <span class="db-nuvem-subtext">${competencias.length} ${competencias.length === 1 ? 'competência disponível' : 'competências disponíveis'}</span>
+                    </div>
+                    <div class="db-nuvem-actions">
+                        ${!isActive ? `
+                        <button type="button" class="btn-nuvem-load-chip" onclick="event.stopPropagation(); carregarBaseNuvem('${safeId}')">
+                            Carregar
+                        </button>
+                        ` : ''}
+                        ${!isGerente ? `
+                        <button type="button" class="btn-nuvem-add-txt" title="Adicionar arquivo TXT para ${safeNome}" onclick="event.stopPropagation(); adicionarMaisArquivos('${safeId}')">
+                            <i class="fas fa-plus"></i> Adicionar TXT
+                        </button>
+                        <button type="button" class="btn-nuvem-action btn-trash" title="Excluir toda a base de ${safeNome}" onclick="event.stopPropagation(); confirmarExclusaoBaseNuvem('${safeId}', '${safeNome}')">
+                            <i class="fas fa-trash-alt"></i>
+                        </button>
+                        ` : ''}
+                        <button type="button" class="btn-nuvem-action btn-toggle" title="${isExpanded ? 'Recolher mapa anual' : 'Expandir mapa anual'}" onclick="event.stopPropagation(); toggleNuvemMunicipio('${safeId}')">
+                            <i class="fas fa-chevron-${isExpanded ? 'up' : 'down'}"></i>
+                        </button>
+                    </div>
+                </div>
+                ${isExpanded ? `
+                <div class="db-nuvem-map-panel">
+                    <div class="nuvem-map-toolbar">
+                        <span class="nuvem-map-hint">Mapa anual ${anoSelecionado} — ${isGerente ? 'competências disponíveis na nuvem' : 'clique em meses vazios para importar ou no X para remover'}</span>
+                        ${yearTabsHtml}
+                    </div>
+                    <div class="nuvem-month-grid">
+                        ${tilesHtml}
+                    </div>
+                </div>
+                ` : ''}
+            </div>
+        `;
+    }).join('');
 }
 
 /**
@@ -4530,9 +4741,10 @@ async function renderArquivosManager() {
 async function renderPainelBasesNuvem() {
     const listEl = document.getElementById('listaBasesNuvem');
     const btnRefresh = document.getElementById('btnAtualizarBasesNuvem');
-    
+    const resumoSubEl = document.getElementById('nuvemResumoSubtitle');
+
     if (!listEl) return;
-    
+
     // Anexar evento de refresh se não estiver anexado
     if (btnRefresh && !btnRefresh.hasAttribute('data-bound')) {
         btnRefresh.addEventListener('click', () => {
@@ -4550,23 +4762,21 @@ async function renderPainelBasesNuvem() {
 
     try {
         const bases = await SupabaseService.listarResumoBasesNuvem();
-        
+
         if (!bases || bases.length === 0) {
             listEl.innerHTML = `<div class="text-center text-muted" style="padding: 20px;"><i class="fas fa-folder-open" style="font-size: 1.5rem; margin-bottom: 8px;"></i><br><span style="font-size: 0.8rem;">Nenhuma base processada na nuvem</span></div>`;
             return;
         }
 
-        const ativoId = window.MunicipioContext ? MunicipioContext.getAtivo()?.id : null;
-        
         // Verifica perfil do usuário logado
         const userStr = sessionStorage.getItem('argos_user') || localStorage.getItem('argos_user');
         let isGerente = false;
         let currentUser = null;
         if (userStr) {
-            try { 
+            try {
                 currentUser = JSON.parse(userStr);
-                isGerente = currentUser.role === 'GERENTE'; 
-            } catch(e){}
+                isGerente = currentUser.role === 'GERENTE';
+            } catch (e) {}
         }
 
         let basesToRender = bases;
@@ -4583,41 +4793,26 @@ async function renderPainelBasesNuvem() {
             return;
         }
 
-        listEl.innerHTML = basesToRender.map(b => {
-            const isActive = ativoId === b.id;
-            const bgClass = isActive ? 'style="border-color: var(--sus-blue-light); background: rgba(14, 165, 233, 0.05);"' : '';
-            const compsHtml = b.competencias.map(c => `
-                <span class="db-nuvem-comp-badge">
-                    ${c} 
-                    ${!isGerente ? `<i class="fas fa-times badge-delete" title="Excluir competência" onclick="event.stopPropagation(); confirmarExclusaoCompetenciaNuvem('${b.id}', '${b.nome.replace(/'/g, "\\'")}', '${c}')"></i>` : ''}
-                </span>
-            `).join('');
-            
-            return `
-                <div class="db-nuvem-item" ${bgClass} onclick="carregarBaseNuvem('${b.id}')">
-                    <div class="db-nuvem-header">
-                        <div class="db-nuvem-title">
-                            ${isActive ? '<i class="fas fa-check-circle" style="color: var(--sus-blue-light);"></i>' : '<i class="fas fa-database" style="color: var(--gray-400);"></i>'}
-                            ${b.nome}
-                            <span class="db-nuvem-uf">${b.uf}</span>
-                        </div>
-                        <div class="db-nuvem-actions">
-                            ${!isGerente ? `
-                            <button class="btn-nuvem-action btn-add" title="Adicionar arquivo para este município" onclick="event.stopPropagation(); adicionarMaisArquivos('${b.id}')">
-                                <i class="fas fa-plus"></i>
-                            </button>
-                            <button class="btn-nuvem-action btn-trash" title="Excluir toda a base deste município" onclick="event.stopPropagation(); confirmarExclusaoBaseNuvem('${b.id}', '${b.nome.replace(/'/g, "\\'")}')">
-                                <i class="fas fa-trash-alt"></i>
-                            </button>
-                            ` : ''}
-                        </div>
-                    </div>
-                    <div class="db-nuvem-comps">
-                        ${compsHtml}
-                    </div>
-                </div>
-            `;
-        }).join('');
+        if (resumoSubEl) {
+            resumoSubEl.textContent = `${basesToRender.length} ${basesToRender.length === 1 ? 'município sincronizado' : 'municípios sincronizados'} • Clique para alternar ou gerenciar meses`;
+        }
+
+        const ativoId = window.MunicipioContext ? MunicipioContext.getAtivo()?.id : null;
+        // Ordenar mantendo o município ativo no topo da lista
+        const basesOrdenadas = [...basesToRender].sort((a, b) => {
+            if (a.id === ativoId) return -1;
+            if (b.id === ativoId) return 1;
+            return String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR');
+        });
+
+        window._nuvemUiState.basesCache = basesOrdenadas;
+        if (ativoId && basesOrdenadas.some(b => b.id === ativoId)) {
+            window._nuvemUiState.expandedId = ativoId;
+        } else {
+            window._nuvemUiState.expandedId = basesOrdenadas[0].id;
+        }
+
+        renderListaBasesNuvemFromCache();
     } catch (e) {
         console.error("Erro ao renderizar bases na nuvem:", e);
         listEl.innerHTML = `<div class="text-center text-red" style="padding: 20px;"><i class="fas fa-exclamation-triangle" style="margin-bottom: 8px;"></i><br><span style="font-size: 0.8rem;">Erro ao carregar bases</span></div>`;

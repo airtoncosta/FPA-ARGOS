@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ARGOS - Monitoramento Inteligente. Gestão Eficiente</title>
     <link rel="icon" type="image/png" href="img/favicon.png">
-    <link rel="stylesheet" href="css/style.css?v=20261204b">
+    <link rel="stylesheet" href="css/style.css?v=20261204c">
     <link rel="stylesheet" href="css/fns-module.css">
     <link rel="stylesheet" href="css/boletim-executivo.css">
     <link rel="stylesheet" href="css/cnes-module.css?v=20260918_escopo_efetivos">
@@ -16,7 +16,7 @@
     <link rel="stylesheet" href="css/download-sistema.css">
     <link rel="stylesheet" href="css/radar-blog.css">
     <link rel="stylesheet" href="css/bpa-editor.css?v=20261203g">
-    <link rel="stylesheet" href="css/glosas.css?v=20261204a">
+    <link rel="stylesheet" href="css/glosas.css?v=20261204b">
     <!-- Font Awesome -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css">
     <!-- Google Fonts -->
@@ -1638,6 +1638,9 @@
                 <div id="heatmapGlosas" class="heatmap-container"></div>
             </div>
 
+            <!-- BANNER INFORMATIVO (BASES HISTÓRICAS SEM TEXTO DE CRÍTICA) -->
+            <div id="glosasDiagnosticoBanner" class="glosas-info-banner hidden"></div>
+
             <!-- WORKSPACE DE AUDITORIA DE GLOSAS -->
             <div class="table-container glosas-workspace-card">
                 <div class="table-header-bar">
@@ -2006,118 +2009,164 @@
 
         <!-- ======================== SEÇÃO ARQUIVOS IMPORTADOS ======================== -->
         <section id="section-arquivos" class="content-section">
-            <div class="section-header">
-                <h2><i class="fas fa-folder-open"></i> Central de Arquivos Importados</h2>
-                <div class="section-badge">Gestão e Histórico de Cargas do Sistema</div>
-            </div>
-
-            <!-- BARRA DE CONTEXTO MUNICÍPIO (v4.0) -->
-            <div class="municipio-context-bar">
-                <span class="section-badge municipio-badge-ativo" id="badgeMunicipioAtivo">
-                    📍 Sem município selecionado
-                </span>
-                <div class="municipio-context-tabs" id="municipioContextTabs">
-                    <button class="ctx-tab active" data-ctx="local">📂 Dados Locais</button>
-                    <button class="ctx-tab" data-ctx="outros" id="tabOutrosMunicipios">🌐 Outros Municípios</button>
+            <!-- Header Unificado Command Workspace -->
+            <div class="arquivos-command-header">
+                <div class="arquivos-header-brand">
+                    <div class="arquivos-header-icon">
+                        <i class="fas fa-folder-open"></i>
+                    </div>
+                    <div class="arquivos-header-titles">
+                        <div class="arquivos-header-title-row">
+                            <h2>Central de Arquivos Importados</h2>
+                            <span class="municipio-badge-ativo" id="badgeMunicipioAtivo">
+                                📍 Sem município selecionado
+                            </span>
+                        </div>
+                        <p class="arquivos-header-subtitle">Gerencie cargas SIA/SUS locais, bases sincronizadas na nuvem e identidade dos relatórios.</p>
+                    </div>
                 </div>
-                <div id="painelOutrosMunicipios" class="painel-outros-municipios hidden">
-                    <select id="selectMunicipioCarregar" class="select-municipio-carregar">
-                        <option value="">Selecione um município...</option>
-                    </select>
-                    <button id="btnCarregarMunicipioSelecionado" class="btn-primary btn-sm">
-                        <i class="fas fa-cloud-download-alt"></i> Carregar
+
+                <div class="arquivos-header-controls">
+                    <div class="municipio-context-tabs" id="municipioContextTabs">
+                        <button class="ctx-tab active" data-ctx="local"><i class="fas fa-folder"></i> Dados Locais</button>
+                        <button class="ctx-tab" data-ctx="outros" id="tabOutrosMunicipios"><i class="fas fa-globe"></i> Outros Municípios</button>
+                    </div>
+                    <button class="btn-primary arquivos-cta-import" id="btnImportarArquivosPage">
+                        <i class="fas fa-file-import"></i> Importar Novo TXT
                     </button>
                 </div>
             </div>
 
-            <div class="arquivos-grid">
-                <!-- Card 1: Logomarca do PDF -->
-                <div class="arquivos-card logo-pdf">
-                    <div class="arquivos-card-header">
-                        <div class="arquivos-card-icon"><i class="fas fa-image"></i></div>
-                        <div class="arquivos-card-title">
-                            <h3>Logomarca do PDF</h3>
-                            <span>Personalize o cabeçalho dos relatórios exportados</span>
-                        </div>
-                    </div>
-                    <div class="arquivos-card-body">
-                        <div class="logo-preview-box" id="logoPreviewBox">
-                            <div class="logo-preview-placeholder" id="logoPreviewPlaceholder">
-                                <i class="fas fa-image"></i>
-                                <span>Nenhuma logo carregada (Padrão ativa)</span>
-                            </div>
-                            <img id="logoPreviewImage" class="logo-preview-img hidden" alt="Preview Logo">
-                        </div>
-                        <!-- LOGO HISTORY -->
-                        <div class="logo-history-container" id="logoHistoryContainer">
-                            <div class="logo-history-title">Histórico Recente:</div>
-                            <div class="logo-history-list" id="logoHistoryList"></div>
-                        </div>
-                    </div>
-                    <div class="arquivos-card-actions">
-                        <input type="file" id="fileLogoInput" accept="image/png, image/jpeg" style="display:none;">
-                        <button class="btn-primary" id="btnUploadLogo" style="font-size: 0.8rem; padding: 0.4286rem 0.8571rem;"><i
-                                class="fas fa-upload"></i> Importar/Alterar</button>
-                        <button class="btn-secondary" id="btnExcluirLogo"
-                            style="font-size: 0.8rem; padding: 0.4286rem 0.8571rem; color: var(--sus-red); border-color: rgba(198,40,40,0.3);"><i
-                                class="fas fa-trash-alt"></i> Excluir</button>
-                    </div>
-                </div>
-
-                <!-- Card 1.5: Bases de Dados na Nuvem -->
-                <div class="arquivos-card db-nuvem">
-                    <div class="arquivos-card-header">
-                        <div class="arquivos-card-icon"><i class="fas fa-server"></i></div>
-                        <div class="arquivos-card-title">
-                            <h3>Bases de Dados na Nuvem</h3>
-                            <span>Municípios com faturamentos processados</span>
-                        </div>
-                    </div>
-                    <div class="arquivos-card-body" style="align-items: flex-start;">
-                        <div id="listaBasesNuvem" class="db-nuvem-list">
-                            <div class="text-center text-muted" style="padding: 1.4286rem; width: 100%;">
-                                <i class="fas fa-spinner fa-spin" style="margin-bottom: 0.5714rem;"></i><br>
-                                <span style="font-size: 0.8rem;">Carregando bases...</span>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="arquivos-card-actions">
-                        <button class="btn-secondary" onclick="showModal('modalImportar')" style="font-size: 0.8rem; padding: 0.4286rem 0.8571rem; width: 100%; border-color: rgba(14,165,233,0.3); color: #0ea5e9;">
-                            <i class="fas fa-cloud-upload-alt"></i> Importar arquivo de outros municípios
-                        </button>
-                    </div>
-                </div>
+            <!-- Painel expansível: Outros Municípios -->
+            <div id="painelOutrosMunicipios" class="painel-outros-municipios arquivos-outros-bar hidden">
+                <span class="arquivos-outros-label"><i class="fas fa-cloud-download-alt"></i> Carregar município da nuvem:</span>
+                <select id="selectMunicipioCarregar" class="select-municipio-carregar">
+                    <option value="">Selecione um município...</option>
+                </select>
+                <button id="btnCarregarMunicipioSelecionado" class="btn-primary btn-sm">
+                    <i class="fas fa-cloud-download-alt"></i> Carregar
+                </button>
             </div>
 
-            <!-- Tabela: Histórico de Arquivos de Faturamento SIA/SUS -->
-            <div class="table-container">
-                <div class="table-header-bar">
-                    <span><i class="fas fa-history"></i> Histórico de Arquivos de Faturamento SIA/SUS</span>
-                    <div class="table-actions">
-                        <button class="btn-header" id="btnImportarArquivosPage"
-                            style="background: rgba(255,255,255,0.15); border: 1px solid rgba(255,255,255,0.25); border-radius: 0.2857rem; padding: 0.2857rem 0.5714rem; font-size: 0.75rem; color: #fff; cursor: pointer;">
-                            <i class="fas fa-file-import"></i> Importar Novo TXT
-                        </button>
+            <!-- Workspace Assimétrico 70/30 -->
+            <div class="arquivos-workspace-grid">
+                <!-- Coluna Principal (Esquerda) -->
+                <div class="arquivos-main-col">
+                    <!-- Bases de Dados na Nuvem com Grade Anual de Competências -->
+                    <div class="arquivos-card db-nuvem">
+                        <div class="arquivos-card-header arquivos-card-header-split">
+                            <div class="arquivos-card-header-left">
+                                <div class="arquivos-card-icon"><i class="fas fa-server"></i></div>
+                                <div class="arquivos-card-title">
+                                    <h3>Bases de Dados na Nuvem</h3>
+                                    <span id="nuvemResumoSubtitle">Municípios com faturamentos processados • Clique para alternar ou gerenciar meses</span>
+                                </div>
+                            </div>
+                            <button class="btn-secondary btn-sm arquivos-btn-nuvem-import" onclick="showModal('modalImportar')">
+                                <i class="fas fa-cloud-upload-alt"></i> Importar outro município
+                            </button>
+                        </div>
+                        <div class="arquivos-card-body arquivos-nuvem-body">
+                            <div id="listaBasesNuvem" class="db-nuvem-list">
+                                <div class="text-center text-muted" style="padding: 1.4286rem; width: 100%;">
+                                    <i class="fas fa-spinner fa-spin" style="margin-bottom: 0.5714rem;"></i><br>
+                                    <span style="font-size: 0.8rem;">Carregando bases...</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Tabela: Histórico de Arquivos de Faturamento SIA/SUS -->
+                    <div class="table-container arquivos-table-card">
+                        <div class="arquivos-table-header">
+                            <div class="arquivos-table-title-group">
+                                <h3><i class="fas fa-history"></i> Histórico de Arquivos SIA/SUS</h3>
+                                <span id="arquivosCountSubtitle">Arquivos de faturamento carregados no contexto atual</span>
+                            </div>
+                            <div class="arquivos-table-search">
+                                <i class="fas fa-search"></i>
+                                <input type="text" id="filtroHistoricoArquivos" placeholder="Filtrar arquivo ou mês..." autocomplete="off">
+                            </div>
+                        </div>
+                        <div class="arquivos-table-scroll">
+                            <table class="data-table" id="tableHistoricoArquivos">
+                                <thead>
+                                    <tr>
+                                        <th>Nome do Arquivo</th>
+                                        <th>Data de Importação</th>
+                                        <th>Competência</th>
+                                        <th class="text-right">Procedimentos</th>
+                                        <th class="text-right">Valor Aprovado (R$)</th>
+                                        <th class="text-center" style="width: 7rem;">Ações</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="tbodyHistoricoArquivos">
+                                    <tr>
+                                        <td colspan="6" class="text-center text-muted" style="padding: 1.0714rem;">Nenhum arquivo de
+                                            faturamento importado</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
                 </div>
-                <table class="data-table" id="tableHistoricoArquivos">
-                    <thead>
-                        <tr>
-                            <th>Nome do Arquivo</th>
-                            <th>Data de Importação</th>
-                            <th>Competência</th>
-                            <th class="text-right">Procedimentos</th>
-                            <th class="text-right">Valor Aprovado (R$)</th>
-                            <th class="text-center" style="width: 7rem;">Ações</th>
-                        </tr>
-                    </thead>
-                    <tbody id="tbodyHistoricoArquivos">
-                        <tr>
-                            <td colspan="6" class="text-center text-muted" style="padding: 1.0714rem;">Nenhum arquivo de
-                                faturamento importado</td>
-                        </tr>
-                    </tbody>
-                </table>
+
+                <!-- Coluna Lateral (Direita - 30%) -->
+                <aside class="arquivos-side-rail">
+                    <!-- Resumo do Contexto -->
+                    <div class="arquivos-card arquivos-kpi-card">
+                        <div class="arquivos-kpi-header">
+                            <span>Resumo do Contexto</span>
+                            <strong id="arquivosKpiAno">—</strong>
+                        </div>
+                        <div class="arquivos-kpi-pair">
+                            <div class="arquivos-kpi-box">
+                                <span>Competências</span>
+                                <strong id="arquivosKpiCompetencias">0 meses</strong>
+                            </div>
+                            <div class="arquivos-kpi-box">
+                                <span>Procedimentos</span>
+                                <strong id="arquivosKpiProcedimentos">0</strong>
+                            </div>
+                        </div>
+                        <div class="arquivos-kpi-highlight">
+                            <span>Valor Aprovado Acumulado</span>
+                            <strong id="arquivosKpiValor">R$ 0,00</strong>
+                        </div>
+                    </div>
+
+                    <!-- Logomarca do PDF -->
+                    <div class="arquivos-card logo-pdf">
+                        <div class="arquivos-card-header">
+                            <div class="arquivos-card-icon"><i class="fas fa-image"></i></div>
+                            <div class="arquivos-card-title">
+                                <h3>Logomarca do PDF</h3>
+                                <span>Cabeçalho dos relatórios exportados</span>
+                            </div>
+                        </div>
+                        <div class="arquivos-card-body">
+                            <div class="logo-preview-box" id="logoPreviewBox">
+                                <div class="logo-preview-placeholder" id="logoPreviewPlaceholder">
+                                    <i class="fas fa-image"></i>
+                                    <span>Nenhuma logo carregada (Padrão ativa)</span>
+                                </div>
+                                <img id="logoPreviewImage" class="logo-preview-img hidden" alt="Preview Logo">
+                            </div>
+                            <!-- LOGO HISTORY -->
+                            <div class="logo-history-container" id="logoHistoryContainer">
+                                <div class="logo-history-title">Histórico Recente</div>
+                                <div class="logo-history-list" id="logoHistoryList"></div>
+                            </div>
+                        </div>
+                        <div class="arquivos-card-actions">
+                            <input type="file" id="fileLogoInput" accept="image/png, image/jpeg" style="display:none;">
+                            <button class="btn-primary arquivos-btn-logo-upload" id="btnUploadLogo"><i
+                                    class="fas fa-upload"></i> Importar/Alterar</button>
+                            <button class="btn-secondary arquivos-btn-logo-delete" id="btnExcluirLogo" title="Excluir logomarca ativa"><i
+                                    class="fas fa-trash-alt"></i> Excluir</button>
+                        </div>
+                    </div>
+                </aside>
             </div>
         </section>
 
@@ -3675,8 +3724,8 @@
     <script src="js/municipios-br.js"></script>
 
     <!-- Parsers e Motores Auxiliares -->
-    <script src="js/parser.js?v=20261202"></script>
-    <script src="js/charts.js"></script>
+    <script src="js/parser.js?v=20261204b"></script>
+    <script src="js/charts.js?v=20261204b"></script>
     <script src="js/export-descricao-pdf.js"></script>
     <script src="js/export.js?v=20261203a"></script>
 
@@ -3708,10 +3757,10 @@
     <script src="js/radar-blog.js"></script>
     <script src="js/comparativos-engine.js?v=20261203c"></script>
     <script src="js/comparativos-module.js?v=20261204b"></script>
-    <script src="js/glosas-module.js?v=20261204a"></script>
+    <script src="js/glosas-module.js?v=20261204b"></script>
 
     <!-- Script Principal da Aplicação -->
-    <script src="js/app.js?v=20261204a"></script>
+    <script src="js/app.js?v=20261204c"></script>
 
     <!-- Script para Comportamento Mobile Premium -->
     <script>

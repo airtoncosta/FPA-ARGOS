@@ -311,7 +311,7 @@ const Parser = {
             if (line.match(/^\d{2}\/\d{4}\s+\d{3}/)) {
                 // Como algumas colunas (ex: CBO) podem vir vazias, usamos match para pegar os últimos 4 números antes do texto
                 // A regex procura 4 grupos de números (qtd apres, val apres, qtd aprov, val aprov) seguidos por qualquer texto que comece com letra (SITUAÇÃO/GLOSA)
-                const numMatch = line.match(/([\d.,]+)\s+([\d.,]+)\s+([\d.,]+)\s+([\d.,]+)\s+([A-Za-z].*)$/);
+                const numMatch = line.match(/([\d.,]+)\s+([\d.,]+)\s+([\d.,]+)\s+([\d.,]+)\s+([A-Za-zÀ-ÿ].*)$/);
                 
                 if (numMatch && currentUnidade) {
                     const textBeforeNumbers = line.substring(0, numMatch.index).trim();
@@ -455,10 +455,13 @@ const Parser = {
         const hasCorruptedProcs = Array.isArray(ds.procedimentos) && ds.procedimentos.some(
             p => p && p.codigo && !isSigtapProcCode(p.codigo)
         );
-        const needsSituacaoRepair = Array.isArray(ds.linhas)
-            && typeof ds.conteudoOriginal === 'string'
+        const needsSituacaoRepair = typeof ds.conteudoOriginal === 'string'
             && ds.conteudoOriginal.trim().length > 0
-            && ds.linhas.some(l => l && (Number(l.qtdGlosada || 0) > 0 || Number(l.valGlosado || 0) > 0) && l.situacao === undefined);
+            && (
+                !Array.isArray(ds.linhas)
+                || ds.linhas.length === 0
+                || ds.linhas.some(l => l && (Number(l.qtdGlosada || 0) > 0 || Number(l.valGlosado || 0) > 0) && l.situacao === undefined)
+            );
 
         if (!hasCorruptedLinhas && !hasCorruptedProcs && !needsSituacaoRepair) {
             return { repaired: false, dataset: ds };

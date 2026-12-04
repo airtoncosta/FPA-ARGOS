@@ -463,3 +463,62 @@ test('Task 5: GlosasModule renderiza heatmap clicavel, alterna abas e abre/fecha
     keyListeners.forEach(fn => fn({ key: 'Escape' }));
     assert.equal(drawerOverlay.classList.contains('hidden'), true);
 });
+
+test('Task 6.1: GlosasModule infere explicacao por cruzamento CNES/SIGTAP/Teto quando motivo oficial falta no banco', () => {
+    const ctx = createGlosasModuleContext({
+        CnesModule: {
+            state: {
+                estabelecimentos: [
+                    { cnes: '2387412', nomeFantasia: 'HOSPITAL A', profissionais: [{ cbo: '225120', nome: 'CARDIO' }] }
+                ]
+            }
+        },
+        portariaData: { tetoMacSemSamu: 120000 }
+    });
+
+    const data = {
+        municipio: 'BACABAL',
+        resumo: { valGlosado: 100, qtdGlosada: 5, pctGlosaQtd: 2 },
+        faturamentoMensal: [{ nomeMes: '01/2026', competencia: '01/2026', valAprovado: 15000, valGlosado: 100 }],
+        unidades: [{ id: 'u_1', cnes: '2387412', nome: 'HOSPITAL A', qtdGlosada: 5, valApresentado: 200, valGlosado: 100 }],
+        glosasDetalhadas: [
+            { uId: 'u_1', uCnes: '2387412', uNome: 'HOSPITAL A', cmp: '01/2026', proc: '021106010-0', procDesc: 'MAPEAMENTO DE RETINA', cbo: '225125', cboDesc: 'Médico clínico', motivo: '', qtdApresentada: 5, qtdAprovada: 0, qtdGlosada: 5, valApresentado: 16.85, valAprovado: 0, valGlosado: 16.85 }
+        ]
+    };
+
+    const vmRes = ctx.GlosasModule.buildViewModel(data, { search: '', motivo: 'all', cmp: 'all' });
+    assert.equal(vmRes.porUnidade[0].principalMotivo, 'Provável: CBO sem vínculo no SCNES');
+    assert.equal(vmRes.porMotivo[0].diagnostico.isFallback, true);
+    assert.match(vmRes.porMotivo[0].diagnostico.explicacao, /SCNES|225125/i);
+    assert.equal(vmRes.kpis.competenciasSemMotivo.includes('01/2026'), true);
+});
+
+test('Task 6.2: cruzarContexto usa DATASUS_VINCULOS_BACABAL e CNES_METADATA_BACABAL quando CnesModule ainda nao foi aberto', () => {
+    const glosasSource = fs.readFileSync(path.join(ROOT, 'js/glosas-module.js'), 'utf8');
+    const ctx = {
+        console,
+        fmt: { moeda: v => 'R$ ' + Number(v || 0).toFixed(2), numero: v => String(v || 0), pct: v => Number(v || 0).toFixed(2) + '%' },
+        document: { getElementById: () => null, querySelectorAll: () => [], addEventListener() {} },
+        APP_STATE: { portariaData: null },
+        getSigtapProcedimento: () => null,
+        CNES_METADATA_BACABAL: { '2387412': { cnes: '2387412', nomeFantasia: 'HOSPITAL MARIA SOCORRO BRANDAO' } },
+        DATASUS_VINCULOS_BACABAL: { '2387412_700000000000001_225120': { tipoVinculo: 'EFETIVO', atendimentoSus: 'SIM' } },
+        showToast() {}
+    };
+    ctx.window = ctx;
+    vm.createContext(ctx);
+    vm.runInContext(glosasSource, ctx);
+
+    const ok = ctx.GlosasModule.cruzarContexto({ uCnes: '2387412', cbo: '225120', cmp: '01/2026' }, { municipio: 'BACABAL' });
+    assert.equal(ok.cnes.status, 'VINCULO_ATIVO');
+
+    const ausente = ctx.GlosasModule.cruzarContexto({ uCnes: '2387412', cbo: '225125', cmp: '01/2026' }, { municipio: 'BACABAL' });
+    assert.equal(ausente.cnes.status, 'CBO_AUSENTE_CNES');
+});
+
+test('Task 6.3: index.html atualiza cache-busting de parser.js e app.js e possui banner informativo de base historica', () => {
+    const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+    assert.doesNotMatch(html, /src="js\/parser\.js\?v=20261202"/);
+    assert.doesNotMatch(html, /src="js\/app\.js\?v=20261204a"/);
+    assert.ok(html.includes('id="glosasDiagnosticoBanner"'));
+});

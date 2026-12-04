@@ -2924,231 +2924,751 @@ body {
 }
 
 /* =========================================================
-   CENTRAL DE ARQUIVOS IMPORTADOS
+   CENTRAL DE ARQUIVOS IMPORTADOS — COMMAND WORKSPACE
    ========================================================= */
-.arquivos-grid {
+.arquivos-command-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 1rem;
+    padding-bottom: 1.15rem;
+    margin-bottom: 1.25rem;
+    border-bottom: 1px solid var(--gray-200);
+}
+
+.arquivos-header-brand {
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    min-width: 0;
+}
+
+.arquivos-header-icon {
+    width: 2.85rem;
+    height: 2.85rem;
+    border-radius: 0.75rem;
+    background: linear-gradient(135deg, var(--sus-blue) 0%, var(--sus-blue-mid) 100%);
+    color: var(--white);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.15rem;
+    flex-shrink: 0;
+    box-shadow: 0 4px 12px rgba(10, 75, 140, 0.2);
+}
+
+.arquivos-header-titles {
+    min-width: 0;
+}
+
+.arquivos-header-title-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+}
+
+.arquivos-header-title-row h2 {
+    font-size: 1.28rem;
+    font-weight: 800;
+    color: var(--gray-900);
+    letter-spacing: -0.02em;
+    margin: 0;
+}
+
+.arquivos-header-subtitle {
+    font-size: 0.8rem;
+    color: var(--gray-500);
+    margin-top: 0.2rem;
+}
+
+.arquivos-header-controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+}
+
+.arquivos-cta-import {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.55rem 1rem;
+    font-size: 0.82rem;
+    font-weight: 600;
+    border-radius: 0.55rem;
+    box-shadow: 0 2px 8px rgba(10, 75, 140, 0.18);
+}
+
+.arquivos-outros-bar {
+    background: var(--white);
+    border: 1px solid #bae6fd;
+    border-radius: var(--radius);
+    padding: 0.75rem 1rem;
+    margin-bottom: 1.25rem;
+    box-shadow: 0 2px 10px rgba(2, 132, 199, 0.08);
+}
+
+.arquivos-outros-label {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--sus-blue);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+/* Workspace Assimétrico 70/30 */
+.arquivos-workspace-grid {
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 1.4286rem;
-    margin-bottom: 1.7143rem;
+    grid-template-columns: minmax(0, 1fr) 22.5rem;
+    gap: 1.25rem;
+    align-items: start;
+}
+
+.arquivos-main-col {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    min-width: 0;
+}
+
+.arquivos-side-rail {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    min-width: 0;
 }
 
 .arquivos-card {
     background: var(--white);
     border-radius: var(--radius);
-    padding: 1.4286rem;
-    box-shadow: var(--shadow-sm);
+    padding: 1.25rem;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
     border: 1px solid var(--gray-200);
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
-    min-height: 16.4286rem;
+    gap: 1rem;
 }
 
 .arquivos-card-header {
     display: flex;
     align-items: center;
-    gap: 0.8571rem;
-    margin-bottom: 1.0714rem;
+    gap: 0.75rem;
+}
+
+.arquivos-card-header-split {
+    justify-content: space-between;
+    flex-wrap: wrap;
+    padding-bottom: 0.85rem;
+    border-bottom: 1px solid var(--gray-100);
+}
+
+.arquivos-card-header-left {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-width: 0;
 }
 
 .arquivos-card-icon {
-    width: 3.1429rem;
-    height: 3.1429rem;
-    border-radius: var(--radius-sm);
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 0.6rem;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 1.3rem;
+    font-size: 1.05rem;
+    flex-shrink: 0;
 }
 
 .arquivos-card.logo-pdf .arquivos-card-icon {
-    background: rgba(255, 218, 121, 0.15);
-    color: #ffd257;
+    background: rgba(10, 75, 140, 0.08);
+    color: var(--sus-blue);
 }
 
 .arquivos-card.db-nuvem .arquivos-card-icon {
-    background: rgba(14, 165, 233, 0.15);
-    color: #0ea5e9;
+    background: rgba(2, 132, 199, 0.1);
+    color: #0284c7;
 }
 
 .arquivos-card-title {
     display: flex;
     flex-direction: column;
+    min-width: 0;
 }
 
 .arquivos-card-title h3 {
-    font-size: 0.95rem;
+    font-size: 0.96rem;
     font-weight: 700;
     color: var(--gray-900);
     margin: 0;
 }
 
 .arquivos-card-title span {
-    font-size: 0.72rem;
-    color: var(--gray-400);
+    font-size: 0.76rem;
+    color: var(--gray-500);
+    margin-top: 0.1rem;
+}
+
+.arquivos-btn-nuvem-import {
+    font-size: 0.76rem !important;
+    padding: 0.42rem 0.8rem !important;
+    border-color: var(--gray-300);
+    color: var(--gray-700);
+    background: var(--white);
+    white-space: nowrap;
+}
+
+.arquivos-btn-nuvem-import:hover {
+    border-color: var(--sus-blue-mid);
+    color: var(--sus-blue);
+    background: #f0f9ff;
 }
 
 .arquivos-card-body {
-    flex: 1;
     display: flex;
     align-items: center;
     justify-content: center;
-    margin-bottom: 1.0714rem;
     width: 100%;
+}
+
+.arquivos-nuvem-body {
+    align-items: stretch;
+    justify-content: flex-start;
 }
 
 .arquivos-card.logo-pdf .arquivos-card-body {
     flex-direction: column;
+    align-items: stretch;
 }
 
 .arquivos-card-actions {
     display: flex;
-    gap: 0.5714rem;
+    gap: 0.55rem;
 }
 
-/* Bases de Dados em Nuvem */
+.arquivos-btn-logo-upload {
+    flex: 1;
+    font-size: 0.8rem;
+    padding: 0.5rem 0.85rem;
+    justify-content: center;
+}
+
+.arquivos-btn-logo-delete {
+    font-size: 0.8rem;
+    padding: 0.5rem 0.85rem;
+    color: var(--sus-red);
+    border-color: rgba(198, 40, 40, 0.28);
+    background: var(--white);
+}
+
+.arquivos-btn-logo-delete:hover {
+    background: rgba(198, 40, 40, 0.06);
+    border-color: var(--sus-red);
+}
+
+/* KPI Rail Card */
+.arquivos-kpi-card {
+    gap: 0.75rem;
+}
+
+.arquivos-kpi-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.arquivos-kpi-header span {
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--gray-400);
+}
+
+.arquivos-kpi-header strong {
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--sus-blue);
+    font-variant-numeric: tabular-nums;
+}
+
+.arquivos-kpi-pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.6rem;
+}
+
+.arquivos-kpi-box {
+    background: var(--gray-50);
+    border: 1px solid var(--gray-200);
+    border-radius: 0.55rem;
+    padding: 0.7rem 0.8rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+
+.arquivos-kpi-box span {
+    font-size: 0.72rem;
+    color: var(--gray-500);
+}
+
+.arquivos-kpi-box strong {
+    font-size: 1.05rem;
+    font-weight: 800;
+    color: var(--gray-900);
+    font-variant-numeric: tabular-nums;
+}
+
+.arquivos-kpi-highlight {
+    background: rgba(46, 125, 50, 0.07);
+    border: 1px solid rgba(46, 125, 50, 0.22);
+    border-radius: 0.55rem;
+    padding: 0.75rem 0.9rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+
+.arquivos-kpi-highlight span {
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: #1b5e20;
+}
+
+.arquivos-kpi-highlight strong {
+    font-size: 1.15rem;
+    font-weight: 800;
+    color: var(--sus-green);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Bases de Dados na Nuvem + Mapa Anual de Competências */
 .db-nuvem-list {
     display: flex;
     flex-direction: column;
-    gap: 0.5714rem;
-    max-height: 12.8571rem;
-    overflow-y: auto;
+    gap: 0.65rem;
     width: 100%;
-    padding-right: 0.4286rem;
-}
-
-.db-nuvem-list::-webkit-scrollbar {
-    width: 0.2857rem;
-}
-.db-nuvem-list::-webkit-scrollbar-track {
-    background: var(--gray-100);
-}
-.db-nuvem-list::-webkit-scrollbar-thumb {
-    background: var(--gray-300);
-    border-radius: 0.2857rem;
 }
 
 .db-nuvem-item {
     display: flex;
     flex-direction: column;
-    padding: 0.7143rem 1rem;
-    background: #f8fafc;
-    border: 1px solid #e2e8f0;
-    border-radius: var(--radius-sm);
-    cursor: pointer;
-    transition: var(--transition);
+    background: var(--gray-50);
+    border: 1px solid var(--gray-200);
+    border-radius: 0.65rem;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+    overflow: hidden;
 }
 
 .db-nuvem-item:hover {
-    background: #f1f5f9;
-    border-color: #cbd5e1;
-    transform: translateY(-2px);
-    box-shadow: 0 0.2857rem 0.4286rem rgba(0,0,0,0.05);
+    border-color: var(--gray-300);
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
 }
 
-.db-nuvem-header {
+.db-nuvem-item.is-active {
+    background: var(--white);
+    border-color: #7dd3fc;
+    box-shadow: 0 2px 12px rgba(2, 132, 199, 0.08);
+}
+
+.db-nuvem-row-header {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 0.4286rem;
+    gap: 0.75rem;
+    padding: 0.85rem 1rem;
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+
+.db-nuvem-item.is-active .db-nuvem-row-header {
+    background: linear-gradient(180deg, rgba(240, 249, 255, 0.85) 0%, rgba(255, 255, 255, 0.9) 100%);
+}
+
+.db-nuvem-item:not(.is-active) .db-nuvem-row-header:hover {
+    background: var(--gray-100);
+}
+
+.db-nuvem-title-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    min-width: 0;
 }
 
 .db-nuvem-title {
-    font-size: 0.88rem;
-    font-weight: 700;
-    color: var(--gray-800);
+    font-size: 0.95rem;
+    font-weight: 800;
+    color: var(--gray-900);
     display: flex;
     align-items: center;
-    gap: 0.4286rem;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+}
+
+.db-nuvem-status-pill {
+    font-size: 0.7rem;
+    font-weight: 600;
+    padding: 0.15rem 0.55rem;
+    border-radius: 999px;
+    background: rgba(16, 185, 129, 0.1);
+    color: #047857;
+    border: 1px solid rgba(16, 185, 129, 0.25);
 }
 
 .db-nuvem-uf {
-    font-size: 0.65rem;
+    font-size: 0.68rem;
     font-weight: 700;
     color: var(--white);
-    background: var(--sus-blue-light);
-    padding: 2px 0.4286rem;
-    border-radius: 0.8571rem;
+    background: var(--sus-blue-mid);
+    padding: 0.12rem 0.5rem;
+    border-radius: 999px;
 }
 
-.db-nuvem-comps {
-    display: flex;
-    gap: 0.4286rem;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    padding-bottom: 0.4286rem;
-    margin-bottom: -0.2857rem; /* Compensar o padding bottom para não alargar tanto o card */
-}
-
-/* Custom Scrollbar for Competências */
-.db-nuvem-comps::-webkit-scrollbar {
-    height: 0.2857rem;
-}
-.db-nuvem-comps::-webkit-scrollbar-track {
-    background: transparent;
-}
-.db-nuvem-comps::-webkit-scrollbar-thumb {
-    background: var(--gray-200);
-    border-radius: 0.2857rem;
-}
-.db-nuvem-comps::-webkit-scrollbar-thumb:hover {
-    background: var(--gray-300);
-}
-
-.db-nuvem-comp-badge {
-    flex-shrink: 0;
-    background: #e2e8f0;
-    color: #475569;
-    padding: 2px 0.4286rem;
-    border-radius: 0.2857rem;
-    font-size: 0.65rem;
-    font-weight: 600;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.2857rem;
-}
-
-.badge-delete {
-    color: #94a3b8;
-    cursor: pointer;
-    font-size: 0.65rem;
-    transition: var(--transition);
-}
-
-.badge-delete:hover {
-    color: var(--sus-red);
-    transform: scale(1.2);
+.db-nuvem-subtext {
+    font-size: 0.76rem;
+    color: var(--gray-500);
 }
 
 .db-nuvem-actions {
     display: flex;
-    gap: 0.2857rem;
+    align-items: center;
+    gap: 0.4rem;
+    flex-shrink: 0;
+}
+
+.db-nuvem-comp-count {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--gray-500);
+    font-variant-numeric: tabular-nums;
+    margin-right: 0.25rem;
+}
+
+.btn-nuvem-add-txt {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.4rem 0.75rem;
+    border-radius: 0.45rem;
+    border: none;
+    background: var(--sus-blue);
+    color: var(--white);
+    font-size: 0.76rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease, transform 0.1s ease;
+}
+
+.btn-nuvem-add-txt:hover {
+    background: var(--sus-blue-mid);
+}
+
+.btn-nuvem-add-txt:active {
+    transform: translateY(1px);
 }
 
 .btn-nuvem-action {
-    background: none;
-    border: none;
+    background: var(--white);
+    border: 1px solid var(--gray-200);
     cursor: pointer;
-    width: 1.7143rem;
-    height: 1.7143rem;
-    border-radius: 0.2857rem;
-    display: flex;
+    width: 1.95rem;
+    height: 1.95rem;
+    border-radius: 0.45rem;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 0.8rem;
-    color: var(--gray-400);
+    font-size: 0.82rem;
+    color: var(--gray-500);
     transition: var(--transition);
 }
 
-.btn-nuvem-action.btn-add:hover {
-    background: rgba(16, 185, 129, 0.1);
-    color: #10b981;
+.btn-nuvem-action.btn-trash:hover {
+    background: rgba(239, 68, 68, 0.08);
+    border-color: rgba(239, 68, 68, 0.3);
+    color: var(--sus-red);
 }
 
-.btn-nuvem-action.btn-trash:hover {
-    background: rgba(239, 68, 68, 0.1);
-    color: #ef4444;
+.btn-nuvem-action.btn-toggle:hover {
+    background: var(--gray-100);
+    color: var(--sus-blue);
+    border-color: var(--gray-300);
+}
+
+.btn-nuvem-load-chip {
+    padding: 0.32rem 0.65rem;
+    border-radius: 0.42rem;
+    border: 1px solid #bae6fd;
+    background: #f0f9ff;
+    color: #0369a1;
+    font-size: 0.74rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: var(--transition);
+}
+
+.btn-nuvem-load-chip:hover {
+    background: #e0f2fe;
+    border-color: #7dd3fc;
+}
+
+/* Painel expandido com Mapa Anual (igual referência do anexo) */
+.db-nuvem-map-panel {
+    padding: 0.9rem 1rem 1rem;
+    border-top: 1px solid var(--gray-200);
+    background: var(--white);
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+}
+
+.nuvem-map-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+}
+
+.nuvem-map-hint {
+    font-size: 0.78rem;
+    color: var(--gray-500);
+}
+
+.nuvem-year-tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    background: var(--gray-100);
+    padding: 0.2rem;
+    border-radius: 0.45rem;
+    border: 1px solid var(--gray-200);
+}
+
+.nuvem-year-pill {
+    border: none;
+    background: transparent;
+    padding: 0.25rem 0.65rem;
+    border-radius: 0.35rem;
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: var(--gray-500);
+    cursor: pointer;
+    font-variant-numeric: tabular-nums;
+    transition: var(--transition);
+}
+
+.nuvem-year-pill.active {
+    background: var(--white);
+    color: var(--sus-blue);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+    font-weight: 700;
+}
+
+.nuvem-month-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.6rem;
+}
+
+.nuvem-month-tile {
+    position: relative;
+    border-radius: 0.55rem;
+    padding: 0.75rem 0.65rem;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.22rem;
+    transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.nuvem-month-tile.loaded {
+    background: #f0f7ff;
+    border: 1px solid #bae6fd;
+}
+
+.nuvem-month-tile.loaded:hover {
+    border-color: #7dd3fc;
+    box-shadow: 0 2px 6px rgba(2, 132, 199, 0.1);
+}
+
+.nuvem-month-label {
+    font-size: 0.8rem;
+    font-weight: 800;
+    color: var(--sus-blue);
+    letter-spacing: 0.01em;
+    font-variant-numeric: tabular-nums;
+}
+
+.nuvem-month-status {
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: #15803d;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.nuvem-month-tile.empty {
+    background: #f8fafc;
+    border: 1px dashed var(--gray-300);
+    cursor: pointer;
+}
+
+.nuvem-month-tile.empty:hover {
+    background: #f0f7ff;
+    border-color: #60a5fa;
+}
+
+.nuvem-month-tile.empty.readonly {
+    cursor: default;
+    opacity: 0.7;
+}
+
+.nuvem-month-tile.empty .nuvem-month-label {
+    color: var(--gray-400);
+    font-weight: 700;
+}
+
+.nuvem-month-tile.empty .nuvem-month-cta {
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: var(--gray-400);
+}
+
+.nuvem-month-tile.empty:not(.readonly):hover .nuvem-month-label,
+.nuvem-month-tile.empty:not(.readonly):hover .nuvem-month-cta {
+    color: var(--sus-blue);
+}
+
+.nuvem-tile-delete {
+    position: absolute;
+    top: -0.4rem;
+    right: -0.4rem;
+    width: 1.25rem;
+    height: 1.25rem;
+    border-radius: 50%;
+    border: 2px solid var(--white);
+    background: var(--sus-red);
+    color: var(--white);
+    font-size: 0.7rem;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    opacity: 0;
+    transform: scale(0.85);
+    transition: opacity 0.15s ease, transform 0.15s ease;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+}
+
+.nuvem-month-tile.loaded:hover .nuvem-tile-delete,
+.nuvem-month-tile.loaded:focus-within .nuvem-tile-delete {
+    opacity: 1;
+    transform: scale(1);
+}
+
+.nuvem-tile-delete:hover {
+    background: #b91c1c;
+    transform: scale(1.1);
+}
+
+/* Tabela limpa de Histórico de Arquivos */
+.arquivos-table-card {
+    background: var(--white);
+    border: 1px solid var(--gray-200);
+    border-radius: var(--radius);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
+    overflow: hidden;
+}
+
+.arquivos-table-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    padding: 0.95rem 1.2rem;
+    border-bottom: 1px solid var(--gray-200);
+    background: var(--white);
+}
+
+.arquivos-table-title-group h3 {
+    font-size: 0.96rem;
+    font-weight: 700;
+    color: var(--gray-900);
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    margin: 0;
+}
+
+.arquivos-table-title-group h3 i {
+    color: var(--sus-blue);
+}
+
+.arquivos-table-title-group span {
+    display: block;
+    font-size: 0.76rem;
+    color: var(--gray-500);
+    margin-top: 0.15rem;
+}
+
+.arquivos-table-search {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.arquivos-table-search i {
+    position: absolute;
+    left: 0.75rem;
+    color: var(--gray-400);
+    font-size: 0.78rem;
+    pointer-events: none;
+}
+
+.arquivos-table-search input {
+    padding: 0.45rem 0.8rem 0.45rem 2.1rem;
+    border-radius: 0.5rem;
+    border: 1px solid var(--gray-200);
+    background: var(--gray-50);
+    font-size: 0.8rem;
+    color: var(--gray-700);
+    width: 14.5rem;
+    transition: var(--transition);
+}
+
+.arquivos-table-search input:focus {
+    outline: none;
+    background: var(--white);
+    border-color: var(--sus-blue-mid);
+    box-shadow: 0 0 0 3px rgba(21, 101, 192, 0.12);
+}
+
+.arquivos-table-scroll {
+    width: 100%;
+    overflow-x: auto;
+}
+
+.arquivos-table-card .data-table thead th {
+    background: var(--gray-50);
+    color: var(--gray-500);
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    border-bottom: 1px solid var(--gray-200);
+}
+
+.arquivos-table-card .data-table td.mono {
+    font-variant-numeric: tabular-nums;
 }
 
 /* Status do SIGTAP */
@@ -3188,9 +3708,9 @@ body {
 /* Preview de Logo */
 .logo-preview-box {
     width: 100%;
-    height: 7.1429rem;
-    border: 2px dashed var(--gray-300);
-    border-radius: var(--radius-sm);
+    height: 7.2rem;
+    border: 1px solid var(--gray-200);
+    border-radius: 0.55rem;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -3198,6 +3718,7 @@ body {
     overflow: hidden;
     position: relative;
     transition: var(--transition);
+    padding: 0.75rem;
 }
 
 .logo-preview-box:hover {
@@ -3205,8 +3726,8 @@ body {
 }
 
 .logo-preview-img {
-    max-height: 6.4286rem;
-    max-width: 90%;
+    max-height: 5.8rem;
+    max-width: 92%;
     object-fit: contain;
 }
 
@@ -3217,82 +3738,76 @@ body {
     gap: 0.4286rem;
     color: var(--gray-400);
     font-size: 0.78rem;
+    text-align: center;
 }
 
 .logo-preview-placeholder i {
-    font-size: 1.8rem;
+    font-size: 1.65rem;
 }
 
 /* Histórico de Logomarcas */
 .logo-history-container {
-    margin-top: 1.4286rem;
+    margin-top: 0.9rem;
     width: 100%;
 }
 
 .logo-history-title {
-    font-size: 0.75rem;
-    font-weight: 600;
+    font-size: 0.72rem;
+    font-weight: 700;
     color: var(--gray-500);
-    margin-bottom: 0.4286rem;
+    margin-bottom: 0.5rem;
     text-transform: uppercase;
-    letter-spacing: 0.5px;
+    letter-spacing: 0.05em;
 }
 
 .logo-history-list {
-    display: flex;
-    gap: 0.5714rem;
-    overflow-x: auto;
-    padding-bottom: 0.2857rem;
-}
-
-/* Estilização da barra de rolagem */
-.logo-history-list::-webkit-scrollbar {
-    height: 0.2857rem;
-}
-
-.logo-history-list::-webkit-scrollbar-track {
-    background: var(--gray-100);
-    border-radius: 0.2857rem;
-}
-
-.logo-history-list::-webkit-scrollbar-thumb {
-    background: var(--gray-300);
-    border-radius: 0.2857rem;
-}
-
-.logo-history-list::-webkit-scrollbar-thumb:hover {
-    background: var(--sus-blue-light);
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.5rem;
 }
 
 .logo-history-item {
-    width: 3.2143rem;
-    height: 3.2143rem;
-    border-radius: var(--radius-sm);
-    border: 2px solid var(--gray-200);
+    width: 100%;
+    height: 3rem;
+    border-radius: 0.45rem;
+    border: 1.5px solid var(--gray-200);
     object-fit: contain;
+    padding: 0.2rem;
     cursor: pointer;
     transition: var(--transition);
     background: var(--white);
-    flex-shrink: 0;
     display: block;
 }
 
 .logo-history-item-wrapper {
     position: relative;
-    display: inline-block;
-    flex-shrink: 0;
+    display: block;
+}
+
+.logo-history-fallback {
+    width: 100%;
+    height: 3rem;
+    border-radius: 0.45rem;
+    border: 1.5px dashed var(--gray-300);
+    background: var(--gray-50);
+    color: var(--gray-400);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.85rem;
+    cursor: pointer;
 }
 
 .logo-history-delete {
     position: absolute;
-    top: -0.4286rem;
-    right: -0.4286rem;
+    top: -0.35rem;
+    right: -0.35rem;
     background: var(--sus-red, #ef4444);
     color: white;
-    width: 1.2857rem;
-    height: 1.2857rem;
+    width: 1.2rem;
+    height: 1.2rem;
     border-radius: 50%;
-    font-size: 0.7143rem;
+    font-size: 0.68rem;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -3314,18 +3829,35 @@ body {
 
 .logo-history-item:hover {
     border-color: var(--sus-sky);
-    transform: translateY(-2px);
+    transform: translateY(-1px);
 }
 
 .logo-history-item.active {
-    border-color: var(--sus-blue-light);
-    box-shadow: 0 0 0 2px rgba(66, 165, 245, 0.3);
+    border-color: var(--sus-blue-mid);
+    box-shadow: 0 0 0 2px rgba(21, 101, 192, 0.22);
 }
 
 /* Responsividade da central de arquivos */
-@media (max-width: 60.7143rem) {
-    .arquivos-grid {
+@media (max-width: 72rem) {
+    .arquivos-workspace-grid {
         grid-template-columns: 1fr;
+    }
+    .arquivos-side-rail {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 48rem) {
+    .arquivos-side-rail {
+        grid-template-columns: 1fr;
+    }
+    .nuvem-month-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .arquivos-table-search,
+    .arquivos-table-search input {
+        width: 100%;
     }
 }
 
@@ -5100,56 +5632,57 @@ body:not(.logged-in) .modal-overlay {
 .municipio-badge-ativo {
     display: inline-flex;
     align-items: center;
-    gap: 0.4286rem;
-    padding: 0.4286rem 1rem;
-    border-radius: 1.4286rem;
-    font-size: 0.82rem;
-    font-weight: 700;
-    color: #64748b;
-    background: rgba(255,255,255,0.7);
-    border: 1px solid #e2e8f0;
-    transition: all 0.3s ease;
+    gap: 0.4rem;
+    padding: 0.28rem 0.75rem;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--gray-600);
+    background: var(--white);
+    border: 1px solid var(--gray-200);
+    transition: all 0.2s ease;
 }
 
 .municipio-badge-ativo.ativo {
-    color: #0369a1;
-    background: rgba(255,255,255,0.95);
-    border-color: #7dd3fc;
-    box-shadow: 0 2px 0.7143rem rgba(14, 165, 233, 0.15);
+    color: var(--sus-blue);
+    background: #f0f9ff;
+    border-color: #bae6fd;
 }
 
-/* --- Context Tabs --- */
+/* --- Context Tabs (Segmented Control no Header) --- */
 .municipio-context-tabs {
-    display: flex;
-    gap: 0.2857rem;
-    background: rgba(255,255,255,0.6);
-    border-radius: 0.5714rem;
-    padding: 0.2143rem;
-    border: 1px solid #e2e8f0;
+    display: inline-flex;
+    gap: 0.2rem;
+    background: var(--gray-200);
+    border-radius: 0.55rem;
+    padding: 0.2rem;
+    border: 1px solid var(--gray-200);
 }
 
 .ctx-tab {
-    padding: 0.4286rem 1rem;
+    padding: 0.42rem 0.85rem;
     border: none;
     background: transparent;
-    border-radius: 0.4286rem;
+    border-radius: 0.42rem;
     font-size: 0.78rem;
     font-weight: 600;
     cursor: pointer;
-    color: #64748b;
-    transition: all 0.2s ease;
+    color: var(--gray-600);
+    transition: all 0.18s ease;
     white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
 }
 
 .ctx-tab:hover {
-    background: rgba(14, 165, 233, 0.08);
-    color: #0284c7;
+    color: var(--sus-blue);
 }
 
 .ctx-tab.active {
-    background: #fff;
-    color: #0284c7;
-    box-shadow: 0 1px 0.2857rem rgba(0,0,0,0.08);
+    background: var(--white);
+    color: var(--sus-blue);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
     font-weight: 700;
 }
 

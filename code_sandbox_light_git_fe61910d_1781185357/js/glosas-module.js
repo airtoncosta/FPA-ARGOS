@@ -223,11 +223,54 @@ window.GlosasModule = (function () {
         let cnes;
 
         if (!ests.length) {
-            cnes = {
-                status: 'BASE_CNES_NAO_CARREGADA',
-                label: 'Base CNES não carregada',
-                detalhe: 'Carregue a competência no módulo CNES & Vínculos para validar lotação ativa.'
-            };
+            const munNorm = normalizeText(data?.municipio || '');
+            const g = typeof window !== 'undefined' ? window : {};
+            const isBacabal = !munNorm || munNorm.includes('BACABAL');
+            const vinculosMap = isBacabal ? g.DATASUS_VINCULOS_BACABAL : null;
+            const metaMap = isBacabal ? g.CNES_METADATA_BACABAL : null;
+
+            if (vinculosMap && typeof vinculosMap === 'object') {
+                const cnesPrefix = cnesTarget + '_';
+                const hasMeta = Boolean(metaMap && metaMap[cnesTarget]);
+                const vinculoKeys = Object.keys(vinculosMap).filter(k => k.startsWith(cnesPrefix));
+
+                if (!hasMeta && vinculoKeys.length === 0) {
+                    cnes = {
+                        status: 'ESTABELECIMENTO_NAO_ENCONTRADO',
+                        label: 'CNES não localizado na base vigente',
+                        detalhe: `Estabelecimento ${cnesTarget || '—'} não localizado no catálogo CNES de Bacabal.`
+                    };
+                } else if (!cboTarget) {
+                    cnes = {
+                        status: 'CBO_NAO_INFORMADO',
+                        label: 'CBO ausente na linha',
+                        detalhe: 'A linha da Síntese não informou código CBO para conferência.'
+                    };
+                } else {
+                    const cboSuffix = '_' + cboTarget;
+                    const matchesCbo = vinculoKeys.filter(k => k.endsWith(cboSuffix));
+                    const estNome = (metaMap && metaMap[cnesTarget] && metaMap[cnesTarget].nomeFantasia) || cnesTarget;
+                    if (matchesCbo.length > 0) {
+                        cnes = {
+                            status: 'VINCULO_ATIVO',
+                            label: `CBO ativo no SCNES (${Math.max(1, Math.floor(matchesCbo.length / 2))} reg.)`,
+                            detalhe: `Vínculo ativo localizado para CBO ${cboTarget} no CNES ${cnesTarget} (${estNome}).`
+                        };
+                    } else {
+                        cnes = {
+                            status: 'CBO_AUSENTE_CNES',
+                            label: `CBO ${cboTarget} sem vínculo ativo no SCNES`,
+                            detalhe: `Nenhum profissional ativo encontrado com CBO ${cboTarget} no CNES ${cnesTarget} (${estNome}) na base oficial de vínculos.`
+                        };
+                    }
+                }
+            } else {
+                cnes = {
+                    status: 'BASE_CNES_NAO_CARREGADA',
+                    label: 'Base CNES não carregada',
+                    detalhe: 'Carregue a competência no módulo CNES & Vínculos para validar lotação ativa.'
+                };
+            }
         } else {
             const est = ests.find(e => {
                 const cod = String(e.cnes || '').replace(/\D/g, '');
@@ -306,6 +349,109 @@ window.GlosasModule = (function () {
         return { sigtap, cnes, tetoMac };
     }
 
+    function resolverDiagnosticoItem(item, data) {
+        const cruzamento = cruzarContexto(item, data);
+        const raw = String(item?.motivo || '').trim();
+
+        if (raw) {
+            const diag = diagnosticarMotivo(raw);
+            return {
+                motivoKey: raw,
+                motivoLabel: raw,
+                diagnostico: diag,
+                cruzamento
+            };
+        }
+
+        if (cruzamento.cnes.status === 'CBO_AUSENTE_CNES') {
+            const label = 'Provável: CBO sem vínculo no SCNES';
+            return {
+                motivoKey: '__INFERIDO_CBO_CNES__',
+                motivoLabel: label,
+                diagnostico: {
+                    motivoOriginal: '',
+                    categoria: 'Indício CNES-CBO (Cruzamento)',
+                    severidade: 'ALTA',
+                    titulo: label,
+                    explicacao: `A base importada não guardou o texto literal da crítica, mas o cruzamento automático identificou que o CBO ${item.cbo || '—'} não possui vínculo ativo no SCNES do CNES ${item.uCnes || '—'}.`,
+                    acaoCorretiva: 'Verificar o cadastro do profissional no módulo CNES & Vínculos e corrigir o CBO informado no BPA (ou reimportar o .TXT da Síntese para confirmar a crítica literal).',
+                    isFallback: true
+                },
+                cruzamento
+            };
+        }
+
+        if (cruzamento.cnes.status === 'ESTABELECIMENTO_NAO_ENCONTRADO') {
+            const label = 'Provável: CNES ausente na base vigente';
+            return {
+                motivoKey: '__INFERIDO_CNES_AUSENTE__',
+                motivoLabel: label,
+                diagnostico: {
+                    motivoOriginal: '',
+                    categoria: 'Indício Cadastral CNES',
+                    severidade: 'ALTA',
+                    titulo: label,
+                    explicacao: `O texto literal da crítica não veio salvo na base histórica e o CNES ${item.uCnes || '—'} não foi localizado na base vigente carregada.`,
+                    acaoCorretiva: 'Conferir o código CNES na base de estabelecimentos ou reimportar o .TXT oficial da competência.',
+                    isFallback: true
+                },
+                cruzamento
+            };
+        }
+
+        if (cruzamento.sigtap.valorUnitarioDivergente) {
+            const label = 'Provável: Divergência de valor SIGTAP';
+            return {
+                motivoKey: '__INFERIDO_SIGTAP_VALOR__',
+                motivoLabel: label,
+                diagnostico: {
+                    motivoOriginal: '',
+                    categoria: 'Indício de Tabela SIGTAP',
+                    severidade: 'MEDIA',
+                    titulo: label,
+                    explicacao: `O valor unitário apresentado diverge do valor ambulatorial oficial (VL_SA ${formatMoeda(cruzamento.sigtap.vlSa)}) na tabela SIGTAP.`,
+                    acaoCorretiva: 'Atualizar a tabela SIGTAP no BPA e reimportar o .TXT oficial da competência para confirmar a crítica.',
+                    isFallback: true
+                },
+                cruzamento
+            };
+        }
+
+        if (cruzamento.tetoMac.status === 'EXCEDENTE') {
+            const label = 'Competência acima do Teto MAC (verificar crítica)';
+            return {
+                motivoKey: '__INFERIDO_TETO_MAC__',
+                motivoLabel: label,
+                diagnostico: {
+                    motivoOriginal: '',
+                    categoria: 'Contexto Teto MAC / Base Histórica',
+                    severidade: 'MEDIA',
+                    titulo: label,
+                    explicacao: `A base desta competência foi salva sem o texto literal da crítica. Além disso, o faturamento aprovado ultrapassou o teto mensal da Portaria (${cruzamento.tetoMac.detalhe}).`,
+                    acaoCorretiva: 'Reimporte o arquivo .TXT oficial da Síntese SIA/SUS da competência na aba Arquivos para exibir o motivo exato linha a linha.',
+                    isFallback: true
+                },
+                cruzamento
+            };
+        }
+
+        const label = 'Crítica textual ausente (reimportar TXT)';
+        return {
+            motivoKey: '__SEM_MOTIVO__',
+            motivoLabel: label,
+            diagnostico: {
+                motivoOriginal: '',
+                categoria: 'Base Histórica sem Crítica Textual',
+                severidade: 'INFO',
+                titulo: 'Base salva sem o texto da crítica SIA/SUS',
+                explicacao: 'Esta competência foi importada no banco antes da captura automática da coluna de situação/glosa (ou em formato resumido), por isso o texto oficial não está gravado nos dados salvos.',
+                acaoCorretiva: 'Reimporte o arquivo .TXT da Síntese da Produção na aba Arquivos (excluindo/atualizando a competência) para carregar o motivo oficial linha a linha.',
+                isFallback: true
+            },
+            cruzamento
+        };
+    }
+
     function normalizeGlosasList(data) {
         const explicit = Array.isArray(data?.glosasDetalhadas) ? data.glosasDetalhadas : [];
         if (explicit.length > 0) {
@@ -356,30 +502,46 @@ window.GlosasModule = (function () {
     }
 
     function buildViewModel(data, localFilters = state.filters) {
-        const baseList = normalizeGlosasList(data);
+        const baseList = normalizeGlosasList(data).map(g => {
+            const resolved = resolverDiagnosticoItem(g, data);
+            return {
+                ...g,
+                motivoKey: resolved.motivoKey,
+                motivoLabel: resolved.motivoLabel,
+                diagnosticoResolved: resolved.diagnostico,
+                cruzamentoResolved: resolved.cruzamento
+            };
+        });
         const searchNorm = normalizeText(localFilters?.search || '');
         const motivoFilter = localFilters?.motivo || 'all';
         const cmpFilter = localFilters?.cmp || 'all';
 
-        const motivosDisponiveis = Array.from(new Set(
-            baseList.map(g => g.motivo || '__SEM_MOTIVO__')
-        )).sort();
+        const motivosMapOpt = new Map();
+        baseList.forEach(g => {
+            if (!motivosMapOpt.has(g.motivoKey)) {
+                motivosMapOpt.set(g.motivoKey, g.motivoLabel);
+            }
+        });
+        const motivosDisponiveis = Array.from(motivosMapOpt.keys()).sort();
 
         const cmpsDisponiveis = Array.from(new Set(
             baseList.map(g => g.cmp).filter(Boolean)
         ));
 
+        const competenciasSemMotivo = Array.from(new Set(
+            baseList.filter(g => !g.motivo).map(g => g.cmp).filter(Boolean)
+        ));
+
         const filtradas = baseList.filter(g => {
-            if (motivoFilter !== 'all') {
-                const mVal = g.motivo || '__SEM_MOTIVO__';
-                if (mVal !== motivoFilter) return false;
+            if (motivoFilter !== 'all' && g.motivoKey !== motivoFilter) {
+                return false;
             }
             if (cmpFilter !== 'all' && g.cmp !== cmpFilter) {
                 return false;
             }
             if (searchNorm) {
                 const haystack = normalizeText([
-                    g.uNome, g.uCnes, g.proc, g.procDesc, g.cbo, g.cboDesc, g.motivo, g.cmp
+                    g.uNome, g.uCnes, g.proc, g.procDesc, g.cbo, g.cboDesc, g.motivo, g.motivoLabel, g.cmp
                 ].join(' '));
                 if (!haystack.includes(searchNorm)) return false;
             }
@@ -399,8 +561,8 @@ window.GlosasModule = (function () {
         const pcMap = {};
 
         filtradas.forEach(g => {
-            const motivoKey = g.motivo || '__SEM_MOTIVO__';
-            const motivoLabel = g.motivo || 'Motivo não informado';
+            const motivoKey = g.motivoKey;
+            const motivoLabel = g.motivoLabel;
 
             // Unidade
             if (!uMap[g.uId]) {
@@ -429,11 +591,10 @@ window.GlosasModule = (function () {
 
             // Motivo
             if (!mMap[motivoKey]) {
-                const diag = diagnosticarMotivo(g.motivo);
                 mMap[motivoKey] = {
                     motivoKey,
                     motivoLabel,
-                    diagnostico: diag,
+                    diagnostico: g.diagnosticoResolved,
                     qtdGlosada: 0,
                     valGlosado: 0,
                     unidadesSet: new Set(),
@@ -477,7 +638,7 @@ window.GlosasModule = (function () {
 
         const porUnidade = Object.values(uMap).map(u => {
             const motivosSorted = Object.entries(u.motivosVal).sort((a, b) => b[1] - a[1]);
-            const principalMotivo = motivosSorted.length ? motivosSorted[0][0] : 'Motivo não informado';
+            const principalMotivo = motivosSorted.length ? motivosSorted[0][0] : 'Crítica textual ausente (reimportar TXT)';
             const impacto = u.valApresentado > 0 ? (u.valGlosado / u.valApresentado * 100) : 0;
             const pctTotal = totalValFiltrado > 0 ? (u.valGlosado / totalValFiltrado * 100) : 0;
             return {
@@ -502,7 +663,7 @@ window.GlosasModule = (function () {
             return {
                 ...pc,
                 qtdUnidades: pc.unidadesSet.size,
-                principalMotivo: motivosSorted.length ? motivosSorted[0][0] : 'Motivo não informado',
+                principalMotivo: motivosSorted.length ? motivosSorted[0][0] : 'Crítica textual ausente (reimportar TXT)',
                 pctTotal: totalValFiltrado > 0 ? (pc.valGlosado / totalValFiltrado * 100) : 0
             };
         }).sort((a, b) => b.valGlosado - a.valGlosado || b.qtdGlosada - a.qtdGlosada);
@@ -521,6 +682,7 @@ window.GlosasModule = (function () {
                 taxaGlosa: Number(r.pctGlosaQtd || 0),
                 totalUnidades: porUnidade.length,
                 motivoPrincipal: motivoPrincipalObj ? motivoPrincipalObj.motivoLabel : 'Sem ocorrências',
+                competenciasSemMotivo,
                 hasLocalFilter
             },
             porUnidade,
@@ -528,6 +690,7 @@ window.GlosasModule = (function () {
             porProcedimentoCbo,
             opcoesFiltros: {
                 motivos: motivosDisponiveis,
+                motivoLabels: Object.fromEntries(motivosMapOpt),
                 cmps: cmpsDisponiveis
             }
         };
@@ -601,7 +764,7 @@ window.GlosasModule = (function () {
             const current = state.filters.motivo;
             const opts = ['<option value="all">Todos os motivos</option>'].concat(
                 vm.opcoesFiltros.motivos.map(m => {
-                    const label = m === '__SEM_MOTIVO__' ? 'Motivo não informado' : m;
+                    const label = (vm.opcoesFiltros.motivoLabels && vm.opcoesFiltros.motivoLabels[m]) || m;
                     return `<option value="${esc(m)}" ${current === m ? 'selected' : ''}>${esc(label)}</option>`;
                 })
             );
@@ -821,21 +984,18 @@ window.GlosasModule = (function () {
 
         // Agrupar diagnósticos únicos presentes nos itens do drawer
         const diagMap = {};
-        itens.forEach(i => {
-            const mk = i.motivo || '__SEM_MOTIVO__';
+        const linhasEnriquecidas = itens.map(i => {
+            const cruzamento = i.cruzamentoResolved || cruzarContexto(i, state.lastData);
+            const diag = i.diagnosticoResolved || resolverDiagnosticoItem(i, state.lastData).diagnostico;
+            const mk = i.motivoKey || (i.motivo || '__SEM_MOTIVO__');
             if (!diagMap[mk]) {
-                diagMap[mk] = { diag: diagnosticarMotivo(i.motivo), val: 0, qtd: 0 };
+                diagMap[mk] = { diag, val: 0, qtd: 0 };
             }
             diagMap[mk].val = round2(diagMap[mk].val + i.valGlosado);
             diagMap[mk].qtd += i.qtdGlosada;
+            return { ...i, cruzamento, motivoExibicao: i.motivoLabel || i.motivo || diag.titulo };
         });
         const diagnosticos = Object.values(diagMap).sort((a, b) => b.val - a.val);
-
-        // Enriquecer cada linha com cruzamento SIGTAP / CNES / Teto MAC
-        const linhasEnriquecidas = itens.map(i => ({
-            ...i,
-            cruzamento: cruzarContexto(i, state.lastData)
-        }));
 
         const cnesAlerts = linhasEnriquecidas.filter(l => l.cruzamento.cnes.status === 'CBO_AUSENTE_CNES').length;
         const tetoAlerts = linhasEnriquecidas.filter(l => l.cruzamento.tetoMac.status === 'EXCEDENTE').length;
@@ -925,7 +1085,7 @@ window.GlosasModule = (function () {
                                         <small>${esc(l.cboDesc)}</small>
                                     </td>
                                     <td>
-                                        <div class="glosa-motivo-chip">${esc(l.motivo || 'Motivo não informado')}</div>
+                                        <div class="glosa-motivo-chip">${esc(l.motivoExibicao || 'Crítica textual ausente')}</div>
                                         <div class="glosa-badges-row">
                                             <span class="glosa-status-pill ${cnesBadgeClass(l.cruzamento.cnes.status)}" title="${esc(l.cruzamento.cnes.detalhe)}">${esc(l.cruzamento.cnes.label)}</span>
                                             <span class="glosa-status-pill ${tetoBadgeClass(l.cruzamento.tetoMac.status)}" title="${esc(l.cruzamento.tetoMac.detalhe)}">${esc(l.cruzamento.tetoMac.label)}</span>
@@ -979,6 +1139,25 @@ window.GlosasModule = (function () {
         if (state.lastData) render(state.lastData);
     }
 
+    function renderBannerHistorico(vm) {
+        const banner = document.getElementById('glosasDiagnosticoBanner');
+        if (!banner) return;
+        const comps = vm.kpis.competenciasSemMotivo || [];
+        if (!comps.length) {
+            banner.classList.add('hidden');
+            banner.innerHTML = '';
+            return;
+        }
+        banner.classList.remove('hidden');
+        banner.innerHTML = `
+            <div class="glosas-banner-icon"><i class="fas fa-info-circle"></i></div>
+            <div class="glosas-banner-body">
+                <strong>Bases históricas sem o texto literal da crítica SIA/SUS (${esc(comps.join(', '))})</strong>
+                <p>Essas competências foram gravadas no banco antes da captura automática da coluna de situação/glosa do arquivo TXT. O ARGOS já está exibindo <strong>indícios por cruzamento automático (CNES × SIGTAP × Teto MAC)</strong>; para exibir a crítica textual literal linha a linha do DATASUS, reimporte o arquivo <code>.TXT</code> na aba <strong>Arquivos</strong>.</p>
+            </div>
+        `;
+    }
+
     function render(data) {
         if (!data) return;
         state.lastData = data;
@@ -987,6 +1166,7 @@ window.GlosasModule = (function () {
 
         renderKpis(vm);
         renderHeatmap(data);
+        renderBannerHistorico(vm);
         syncFilterControls(vm);
         renderActiveTable(vm);
 
@@ -1031,8 +1211,11 @@ window.GlosasModule = (function () {
         }));
 
         const detalheRows = itens.map(i => {
-            const diag = diagnosticarMotivo(i.motivo);
-            const cruz = cruzarContexto(i, state.lastData);
+            const resolved = (i.diagnosticoResolved && i.cruzamentoResolved)
+                ? { diagnostico: i.diagnosticoResolved, cruzamento: i.cruzamentoResolved, motivoLabel: i.motivoLabel || i.motivo }
+                : resolverDiagnosticoItem(i, state.lastData);
+            const diag = resolved.diagnostico;
+            const cruz = resolved.cruzamento;
             return {
                 Competência: i.cmp || '—',
                 CNES: i.uCnes || '—',
@@ -1041,7 +1224,7 @@ window.GlosasModule = (function () {
                 'Descrição Procedimento': i.procDesc,
                 CBO: i.cbo || '—',
                 'Descrição CBO': i.cboDesc,
-                'Motivo Oficial (SIA/SUS)': i.motivo || 'Motivo não informado',
+                'Motivo / Diagnóstico': i.motivo || resolved.motivoLabel || 'Crítica textual ausente',
                 Categoria: diag.categoria,
                 'Explicação Técnica': diag.explicacao,
                 'Ação Corretiva': diag.acaoCorretiva,
