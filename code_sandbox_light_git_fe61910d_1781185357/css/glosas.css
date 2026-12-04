@@ -1,0 +1,483 @@
+/* =========================================================
+   ARGOS — Módulo de Glosas (Diagnóstico, Heatmap & Drawer)
+   ========================================================= */
+
+.glosas-section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+}
+
+.glosas-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.glosa-btn-export {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.5rem 0.9rem;
+    border: 1px solid var(--sus-blue-mid, #1565C0);
+    background: var(--sus-blue-mid, #1565C0);
+    color: #fff;
+    border-radius: var(--radius-sm, 0.4286rem);
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.18s ease, transform 0.12s ease;
+}
+
+.glosa-btn-export:hover {
+    background: var(--sus-blue, #0A4B8C);
+}
+
+.glosa-btn-export:active {
+    transform: translateY(1px);
+}
+
+.glosa-kpi-sub {
+    margin-top: 0.2rem;
+    font-size: 0.72rem;
+    color: var(--gray-500, #64748B);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 14rem;
+}
+
+/* Heatmap interativo */
+.glosa-heatmap-unit-btn {
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--sus-blue, #0A4B8C);
+    font: inherit;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    text-decoration: underline;
+    text-decoration-color: rgba(10, 75, 140, 0.25);
+    text-underline-offset: 2px;
+}
+
+.glosa-heatmap-unit-btn:hover {
+    color: var(--sus-red, #C62828);
+    text-decoration-color: currentColor;
+}
+
+.heatmap-cell-clickable {
+    cursor: pointer;
+    font-variant-numeric: tabular-nums;
+    transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.heatmap-cell-clickable:hover {
+    transform: scale(1.04);
+    box-shadow: inset 0 0 0 2px rgba(15, 23, 42, 0.45);
+}
+
+/* Abas e Barra de Filtros Locais */
+.glosas-workspace-card {
+    margin-top: 1.25rem;
+}
+
+.glosas-tabs-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    padding: 0.85rem 1.25rem 0;
+    border-bottom: 1px solid var(--gray-200, #E2E8F0);
+    background: var(--white, #FFFFFF);
+}
+
+.glosas-tabs-list {
+    display: flex;
+    gap: 0.25rem;
+    flex-wrap: wrap;
+}
+
+.glosas-tab-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.65rem 1rem;
+    background: transparent;
+    border: none;
+    border-bottom: 3px solid transparent;
+    color: var(--gray-500, #64748B);
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: color 0.18s ease, border-color 0.18s ease;
+}
+
+.glosas-tab-btn:hover {
+    color: var(--sus-blue, #0A4B8C);
+}
+
+.glosas-tab-btn.active {
+    color: var(--sus-blue, #0A4B8C);
+    border-bottom-color: var(--sus-blue-mid, #1565C0);
+}
+
+.glosas-filters-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+    padding: 0.85rem 1.25rem;
+    background: var(--gray-50, #F8FAFC);
+    border-bottom: 1px solid var(--gray-200, #E2E8F0);
+}
+
+.glosas-search-wrap {
+    position: relative;
+    flex: 1 1 240px;
+    min-width: 210px;
+}
+
+.glosas-search-wrap i {
+    position: absolute;
+    left: 0.75rem;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--gray-400, #94A3B8);
+    font-size: 0.82rem;
+}
+
+.glosas-search-input {
+    width: 100%;
+    padding: 0.5rem 0.75rem 0.5rem 2.15rem;
+    border: 1px solid var(--gray-300, #CBD5E1);
+    border-radius: var(--radius-sm, 0.4286rem);
+    font-size: 0.84rem;
+    color: var(--gray-900, #0F172A);
+    background: #fff;
+}
+
+.glosas-search-input:focus,
+.glosas-filter-select:focus {
+    outline: 2px solid rgba(21, 101, 192, 0.25);
+    border-color: var(--sus-blue-mid, #1565C0);
+}
+
+.glosas-filter-select {
+    flex: 0 1 230px;
+    max-width: 100%;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--gray-300, #CBD5E1);
+    border-radius: var(--radius-sm, 0.4286rem);
+    font-size: 0.82rem;
+    color: var(--gray-700, #334155);
+    background: #fff;
+}
+
+.glosas-filter-clear {
+    padding: 0.48rem 0.8rem;
+    border: 1px solid var(--gray-300, #CBD5E1);
+    background: #fff;
+    color: var(--gray-700, #334155);
+    border-radius: var(--radius-sm, 0.4286rem);
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.glosas-filter-clear:hover {
+    background: var(--gray-100, #F1F5F9);
+}
+
+/* Linhas clicáveis e chips */
+.glosa-row-clickable {
+    cursor: pointer;
+    transition: background-color 0.14s ease;
+}
+
+.glosa-row-clickable:hover {
+    background-color: #EFF6FF !important;
+}
+
+.glosa-motivo-chip {
+    display: inline-block;
+    padding: 0.2rem 0.5rem;
+    border-radius: 0.35rem;
+    background: #FEF2F2;
+    border: 1px solid #FECACA;
+    color: #991B1B;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+.glosa-cat-badge {
+    display: inline-block;
+    padding: 0.2rem 0.55rem;
+    border-radius: 0.35rem;
+    background: #EFF6FF;
+    border: 1px solid #BFDBFE;
+    color: #1E40AF;
+    font-size: 0.74rem;
+    font-weight: 600;
+}
+
+/* Slide-Over Drawer */
+.glosas-drawer-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1050;
+    display: flex;
+    justify-content: flex-end;
+}
+
+.glosas-drawer-overlay.hidden {
+    display: none;
+}
+
+.glosas-drawer-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.48);
+    backdrop-filter: blur(2px);
+}
+
+.glosas-drawer-panel {
+    position: relative;
+    z-index: 1;
+    width: min(860px, 95vw);
+    height: 100%;
+    background: #FFFFFF;
+    box-shadow: -8px 0 32px rgba(15, 23, 42, 0.18);
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    padding: 1.4rem 1.5rem 2rem;
+    gap: 1.25rem;
+}
+
+.glosas-drawer-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    padding-bottom: 1rem;
+    border-bottom: 1px solid var(--gray-200, #E2E8F0);
+}
+
+.glosas-drawer-kicker {
+    display: inline-block;
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--sus-red, #C62828);
+    margin-bottom: 0.25rem;
+}
+
+.glosas-drawer-header h3 {
+    font-size: 1.15rem;
+    color: var(--gray-900, #0F172A);
+    margin: 0 0 0.2rem;
+}
+
+.glosas-drawer-header p {
+    font-size: 0.84rem;
+    color: var(--gray-500, #64748B);
+    margin: 0;
+}
+
+.glosas-drawer-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-shrink: 0;
+}
+
+.glosas-drawer-close {
+    width: 2.1rem;
+    height: 2.1rem;
+    border: 1px solid var(--gray-300, #CBD5E1);
+    background: #fff;
+    color: var(--gray-700, #334155);
+    border-radius: 0.45rem;
+    font-size: 1.35rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.glosas-drawer-close:hover {
+    background: var(--gray-100, #F1F5F9);
+}
+
+.glosas-drawer-kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+    gap: 0.75rem;
+}
+
+.glosa-mini-kpi {
+    padding: 0.75rem 0.9rem;
+    background: var(--gray-50, #F8FAFC);
+    border: 1px solid var(--gray-200, #E2E8F0);
+    border-radius: 0.55rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+
+.glosa-mini-kpi span {
+    font-size: 0.74rem;
+    color: var(--gray-500, #64748B);
+    font-weight: 600;
+}
+
+.glosa-mini-kpi strong {
+    font-size: 1.05rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.glosas-drawer-section h4 {
+    font-size: 0.92rem;
+    color: var(--gray-900, #0F172A);
+    margin: 0 0 0.65rem;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.glosa-diag-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.glosa-diag-card {
+    padding: 0.9rem 1rem;
+    border-radius: 0.6rem;
+    background: #FFFBFB;
+    border: 1px solid #FECACA;
+    border-left: 4px solid var(--sus-red, #C62828);
+}
+
+.glosa-diag-card.is-fallback {
+    background: var(--gray-50, #F8FAFC);
+    border-color: var(--gray-200, #E2E8F0);
+    border-left-color: var(--gray-400, #94A3B8);
+}
+
+.glosa-diag-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.35rem;
+}
+
+.glosa-diag-title {
+    font-weight: 700;
+    color: var(--gray-900, #0F172A);
+    font-size: 0.9rem;
+    margin-bottom: 0.35rem;
+}
+
+.glosa-diag-text,
+.glosa-diag-action {
+    font-size: 0.83rem;
+    color: var(--gray-700, #334155);
+    line-height: 1.45;
+    margin: 0.2rem 0 0;
+}
+
+.glosa-cross-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 0.75rem;
+}
+
+.glosa-cross-card {
+    padding: 0.8rem 0.95rem;
+    border-radius: 0.55rem;
+    background: var(--gray-50, #F8FAFC);
+    border: 1px solid var(--gray-200, #E2E8F0);
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+
+.glosa-cross-lbl {
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: var(--gray-500, #64748B);
+}
+
+.glosa-cross-card strong {
+    font-size: 0.88rem;
+    color: var(--gray-900, #0F172A);
+}
+
+.glosa-cross-card small {
+    font-size: 0.78rem;
+    color: var(--gray-500, #64748B);
+    line-height: 1.35;
+}
+
+.glosas-drawer-table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--gray-200, #E2E8F0);
+    border-radius: 0.55rem;
+}
+
+.glosas-drawer-table {
+    font-size: 0.8rem;
+}
+
+.glosa-badges-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    margin-top: 0.35rem;
+}
+
+.glosa-status-pill {
+    display: inline-block;
+    padding: 0.15rem 0.45rem;
+    border-radius: 0.3rem;
+    font-size: 0.7rem;
+    font-weight: 600;
+}
+
+.glosa-status-pill.badge-ok {
+    background: #ECFDF5;
+    color: #065F46;
+    border: 1px solid #A7F3D0;
+}
+
+.glosa-status-pill.badge-danger {
+    background: #FEF2F2;
+    color: #991B1B;
+    border: 1px solid #FECACA;
+}
+
+.glosa-status-pill.badge-warn {
+    background: #FFFBEB;
+    color: #92400E;
+    border: 1px solid #FDE68A;
+}
+
+.glosa-status-pill.badge-info {
+    background: #EFF6FF;
+    color: #1E40AF;
+    border: 1px solid #BFDBFE;
+}
+
+.glosa-status-pill.badge-neutral {
+    background: var(--gray-100, #F1F5F9);
+    color: var(--gray-700, #334155);
+    border: 1px solid var(--gray-300, #CBD5E1);
+}

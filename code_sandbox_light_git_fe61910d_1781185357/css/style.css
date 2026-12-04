@@ -9334,24 +9334,44 @@ html {
 }
 
 .comp-temporal-table thead th.comp-period-total {
-    background: #d1fae5;
-    color: #065f46;
-}
-
-.comp-temporal-table tbody td.comp-period-total {
-    background: #ecfdf5;
-    font-weight: 600;
-    color: #064e3b;
-}
-
-.comp-temporal-table thead th.comp-period-avg {
     background: #e0e7ff;
     color: #312e81;
 }
 
+.comp-temporal-table tbody td.comp-period-total {
+    background: #eef2ff;
+    font-weight: 600;
+    color: #1e1b4b;
+}
+
+.comp-temporal-table thead th.comp-period-avg {
+    background: #d1fae5;
+    color: #065f46;
+}
+
 .comp-temporal-table tbody td.comp-period-avg {
+    background: #ecfdf5;
+    color: #064e3b;
+}
+
+.comp-temporal-table thead th.comp-band-blue {
+    background: #e0e7ff;
+    color: #312e81;
+}
+
+.comp-temporal-table tbody td.comp-band-blue {
     background: #eef2ff;
     color: #1e1b4b;
+}
+
+.comp-temporal-table thead th.comp-band-green {
+    background: #d1fae5;
+    color: #065f46;
+}
+
+.comp-temporal-table tbody td.comp-band-green {
+    background: #ecfdf5;
+    color: #064e3b;
 }
 
 .comp-temporal-table th.comp-group-start,

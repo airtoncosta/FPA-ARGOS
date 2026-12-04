@@ -392,12 +392,24 @@ const PDFExport = {
 
                         const sortedGlosas = [...comGlosa].sort((a,b) => b.valGlosado - a.valGlosado);
                         const totalGlos = sortedGlosas.reduce((s, u) => s + u.valGlosado, 0);
+                        const glosasDet = Array.isArray(d.glosasDetalhadas) ? d.glosasDetalhadas : [];
+                        const motivoPorUnidade = {};
+                        glosasDet.forEach(g => {
+                            if (!g || !g.uId) return;
+                            const m = g.motivo || 'Motivo não informado';
+                            if (!motivoPorUnidade[g.uId]) motivoPorUnidade[g.uId] = {};
+                            motivoPorUnidade[g.uId][m] = (motivoPorUnidade[g.uId][m] || 0) + Number(g.valGlosado || 0);
+                        });
                         const rowsGlos = sortedGlosas.map((u, i) => {
                             const pct = totalGlos > 0 ? (u.valGlosado / totalGlos * 100) : 0;
                             const impacto = u.valApresentado > 0 ? (u.valGlosado / u.valApresentado * 100) : 0;
+                            const topMotivo = motivoPorUnidade[u.id]
+                                ? Object.entries(motivoPorUnidade[u.id]).sort((a, b) => b[1] - a[1])[0][0]
+                                : 'Motivo não informado';
                             return [
                                 i + 1,
                                 this.cleanPCL(u.nome),
+                                this.cleanPCL(topMotivo),
                                 this.formatN(u.qtdGlosada),
                                 this.formatM(u.valGlosado),
                                 this.formatP(pct),
@@ -408,13 +420,14 @@ const PDFExport = {
                         doc.autoTable({
                             startY: y,
                             margin: { left: margin, right: margin },
-                            head: [['#', 'Unidade', 'Qtd. Glosada', 'Valor Glosado', '% da Glosa Total', 'Impacto (%)']],
+                            head: [['#', 'Unidade', 'Motivo Principal', 'Qtd. Glosada', 'Valor Glosado', '% Total', 'Impacto (%)']],
                             body: rowsGlos,
-                            styles: { fontSize: 7.5, halign: 'center', lineWidth: 0, textColor: 0 },
+                            styles: { fontSize: 7.2, halign: 'center', lineWidth: 0, textColor: 0 },
                             headStyles: { fillColor: [30, 64, 175], textColor: 255, fontStyle: 'bold', halign: 'center' },
                             columnStyles: {
                                 0: { halign: 'center', fontStyle: 'bold', cellWidth: 10 },
-                                1: { halign: 'left', cellWidth: 110 }
+                                1: { halign: 'left', cellWidth: 72 },
+                                2: { halign: 'left', cellWidth: 55 }
                             },
                             alternateRowStyles: { fillColor: [235, 240, 246] },
                             didDrawPage: data => this.drawTableCard(doc, data, 'DETALHAMENTO DE GLOSAS POR UNIDADE')
@@ -2256,26 +2269,66 @@ const ExcelExport = {
     },
 
     addGlosas(wb, d) {
-        const header = ['Unidade', 'Qtd. Glosada', 'Valor Glosado (R$)', '% da Glosa Total', 'Impacto (%)'];
+        const header = ['Unidade', 'Motivo Principal', 'Qtd. Glosada', 'Valor Glosado (R$)', '% da Glosa Total', 'Impacto (%)'];
         const comGlosa = d.unidades.filter(u => u.valGlosado > 0).sort((a, b) => b.valGlosado - a.valGlosado);
         const totalGlos = comGlosa.reduce((s, u) => s + u.valGlosado, 0);
+        const detalhes = Array.isArray(d.glosasDetalhadas) ? d.glosasDetalhadas : [];
 
-        const rows = comGlosa.map(u => [
-            u.nome, u.qtdGlosada, u.valGlosado,
-            totalGlos > 0 ? u.valGlosado / totalGlos : 0,
-            u.valApresentado > 0 ? u.valGlosado / u.valApresentado : 0
+        const motivoPorUnidade = {};
+        detalhes.forEach(g => {
+            if (!g || !g.uId) return;
+            const m = g.motivo || 'Motivo não informado';
+            if (!motivoPorUnidade[g.uId]) motivoPorUnidade[g.uId] = {};
+            motivoPorUnidade[g.uId][m] = (motivoPorUnidade[g.uId][m] || 0) + Number(g.valGlosado || 0);
+        });
+
+        const rows = comGlosa.map(u => {
+            const topMotivo = motivoPorUnidade[u.id]
+                ? Object.entries(motivoPorUnidade[u.id]).sort((a, b) => b[1] - a[1])[0][0]
+                : 'Motivo não informado';
+            return [
+                u.nome, topMotivo, u.qtdGlosada, u.valGlosado,
+                totalGlos > 0 ? u.valGlosado / totalGlos : 0,
+                u.valApresentado > 0 ? u.valGlosado / u.valApresentado : 0
+            ];
+        });
+
+        const detHeader = ['Competência', 'CNES', 'Unidade', 'Procedimento', 'Descrição Procedimento', 'CBO', 'Descrição CBO', 'Motivo Oficial', 'Qtd. Glosada', 'Valor Glosado (R$)'];
+        const detRows = detalhes.map(g => [
+            g.cmp || '—',
+            g.uCnes || '—',
+            g.uNome || '—',
+            g.proc || '—',
+            g.procDesc || '—',
+            g.cbo || '—',
+            g.cboDesc || '—',
+            g.motivo || 'Motivo não informado',
+            g.qtdGlosada || 0,
+            g.valGlosado || 0
         ]);
 
         if (typeof wb.addWorksheet === 'function') {
-            const ws = this._createStyledSheet(wb, d, 'Glosas', 'ANÁLISE DE GLOSAS POR UNIDADE', [40, 15, 19, 17, 15], header);
-            const fmts = { 2: '#,##0', 3: 'R$ #,##0.00', 4: '0.00%', 5: '0.00%' };
+            const ws = this._createStyledSheet(wb, d, 'Glosas', 'ANÁLISE DE GLOSAS POR UNIDADE', [38, 34, 15, 19, 17, 15], header);
+            const fmts = { 3: '#,##0', 4: 'R$ #,##0.00', 5: '0.00%', 6: '0.00%' };
             rows.forEach(r => this._styleDataRow(ws.addRow(r), fmts));
+
+            if (detRows.length > 0) {
+                const wsDet = this._createStyledSheet(wb, d, 'Glosas - Detalhamento', 'DETALHAMENTO DE GLOSAS (PROCEDIMENTO, CBO E MOTIVO)', [14, 12, 34, 15, 36, 10, 26, 34, 14, 18], detHeader);
+                const detFmts = { 9: '#,##0', 10: 'R$ #,##0.00' };
+                detRows.forEach(r => this._styleDataRow(wsDet.addRow(r), detFmts));
+            }
             return;
         }
 
         const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
-        ws['!cols'] = [{ wch: 40 }, { wch: 14 }, { wch: 18 }, { wch: 16 }, { wch: 14 }];
+        ws['!cols'] = [{ wch: 38 }, { wch: 34 }, { wch: 14 }, { wch: 18 }, { wch: 16 }, { wch: 14 }];
         XLSX.utils.book_append_sheet(wb, ws, 'Glosas');
+
+        if (detRows.length > 0) {
+            const wsDet = XLSX.utils.aoa_to_sheet([detHeader, ...detRows]);
+            wsDet['!cols'] = [{ wch: 14 }, { wch: 12 }, { wch: 34 }, { wch: 15 }, { wch: 36 }, { wch: 10 }, { wch: 26 }, { wch: 34 }, { wch: 14 }, { wch: 18 }];
+            XLSX.utils.book_append_sheet(wb, wsDet, 'Glosas - Detalhamento');
+        }
     },
 
     addAuditoria(wb, d) {

@@ -472,95 +472,6 @@ const ChartModule = {
     },
 
     /**
-     * Glosas por unidade
-     */
-    renderGlosasUnidades(data) {
-        const id = 'chartGlosasUnidades';
-        this.destroy(id);
-        const ctx = this.get(id);
-        if (!ctx) return;
-
-        const com = [...data.unidades]
-            .filter(u => u.valGlosado > 0)
-            .sort((a,b) => b.valGlosado - a.valGlosado)
-            .slice(0, 8);
-
-        const chart = new Chart(ctx, {
-            type: 'bar',
-            data: {
-                labels: com.map(u => u.nome.length > 18 ? u.nome.substring(0,16) + '…' : u.nome),
-                datasets: [{
-                    label: 'Valor Glosado',
-                    data: com.map(u => u.valGlosado),
-                    backgroundColor: '#D32F2F',
-                    borderRadius: 5
-                }]
-            },
-            options: {
-                indexAxis: 'y',
-                responsive: true, maintainAspectRatio: false,
-                plugins: {
-                    legend: { display: false },
-                    tooltip: { callbacks: { label: ctx => fmt.moeda(ctx.parsed.x) } }
-                },
-                scales: {
-                    x: { ticks: { callback: v => 'R$' + v.toFixed(0) } },
-                    y: { grid: { display: false } }
-                }
-            }
-        });
-        this.save(id, chart);
-    },
-
-    /**
-     * Glosas mensal
-     */
-    renderGlosasMensal(data) {
-        const id = 'chartGlosasMensal';
-        this.destroy(id);
-        const ctx = this.get(id);
-        if (!ctx) return;
-
-        const meses = data.faturamentoMensal;
-
-        const chart = new Chart(ctx, {
-            type: 'line',
-            data: {
-                labels: meses.map(m => m.nomeMes),
-                datasets: [
-                    {
-                        label: 'Valor Glosado',
-                        data: meses.map(m => m.valGlosado),
-                        borderColor: ARGOS_COLORS.red,
-                        backgroundColor: ARGOS_COLORS.redAlpha,
-                        fill: true, tension: 0.4, borderWidth: 2.5,
-                        pointBackgroundColor: ARGOS_COLORS.red, pointRadius: 5
-                    },
-                    {
-                        label: 'Qtd. Glosada',
-                        data: meses.map(m => m.qtdGlosada),
-                        borderColor: ARGOS_COLORS.orange,
-                        backgroundColor: ARGOS_COLORS.orangeAlpha,
-                        fill: true, tension: 0.4, borderWidth: 2,
-                        pointBackgroundColor: ARGOS_COLORS.orange, pointRadius: 4,
-                        yAxisID: 'y2'
-                    }
-                ]
-            },
-            options: {
-                responsive: true, maintainAspectRatio: false,
-                plugins: { legend: { position: 'top' } },
-                scales: {
-                    y: { ticks: { callback: v => 'R$' + v.toFixed(0), color: '#334155', font: { weight: '600' } } },
-                    y2: { position: 'right', grid: { display: false } },
-                    x: { grid: { display: false }, ticks: { color: '#334155', font: { weight: '600' } } }
-                }
-            }
-        });
-        this.save(id, chart);
-    },
-
-    /**
      * Procedimentos — Barras horizontais
      */
     renderProcedimentos(data) {
@@ -902,8 +813,6 @@ const ChartModule = {
         this.renderFaturamentoMensal(data);
         this.renderEficienciaBar(data);
         this.renderStatusDist(data);
-        this.renderGlosasUnidades(data);
-        this.renderGlosasMensal(data);
         this.renderProcedimentos(data);
         this.renderRegulacao(data);
         this.renderCbo(data);

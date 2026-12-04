@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ARGOS - Monitoramento Inteligente. Gestão Eficiente</title>
     <link rel="icon" type="image/png" href="img/favicon.png">
-    <link rel="stylesheet" href="css/style.css?v=20261204a">
+    <link rel="stylesheet" href="css/style.css?v=20261204b">
     <link rel="stylesheet" href="css/fns-module.css">
     <link rel="stylesheet" href="css/boletim-executivo.css">
     <link rel="stylesheet" href="css/cnes-module.css?v=20260918_escopo_efetivos">
@@ -16,6 +16,7 @@
     <link rel="stylesheet" href="css/download-sistema.css">
     <link rel="stylesheet" href="css/radar-blog.css">
     <link rel="stylesheet" href="css/bpa-editor.css?v=20261203g">
+    <link rel="stylesheet" href="css/glosas.css?v=20261204a">
     <!-- Font Awesome -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css">
     <!-- Google Fonts -->
@@ -1588,8 +1589,13 @@
 
         <!-- ======================== SEÇÃO GLOSAS ======================== -->
         <section id="section-glosas" class="content-section">
-            <div class="section-header">
+            <div class="section-header glosas-section-header">
                 <h2><i class="fas fa-exclamation-triangle"></i> Módulo de Glosas</h2>
+                <div class="glosas-header-actions">
+                    <button type="button" class="glosa-btn-export" id="btnExportGlosasGeral" onclick="GlosasModule.exportarExcel('geral')">
+                        <i class="fas fa-file-excel"></i> Exportar Dossiê (Excel)
+                    </button>
+                </div>
             </div>
 
             <div class="kpi-grid kpi-grid-4">
@@ -1619,39 +1625,62 @@
                     <div class="kpi-body">
                         <div class="kpi-label">Unidades com Glosa</div>
                         <div class="kpi-value" id="gKpiUnidades">—</div>
+                        <div class="glosa-kpi-sub" id="gKpiMotivoSub" title="">—</div>
                     </div>
                 </div>
             </div>
 
-            <div class="charts-row">
-                <div class="chart-card">
-                    <div class="chart-header"><span><i class="fas fa-chart-bar"></i> Top Unidades com Maior Glosa</span>
-                    </div>
-                    <div style="height:20rem;"><canvas id="chartGlosasUnidades"></canvas></div>
-                </div>
-                <div class="chart-card">
-                    <div class="chart-header"><span><i class="fas fa-chart-line"></i> Evolução Mensal das Glosas</span>
-                    </div>
-                    <div style="height:20rem;"><canvas id="chartGlosasMensal"></canvas></div>
-                </div>
-            </div>
-
-            <!-- HEATMAP -->
+            <!-- HEATMAP INTERATIVO -->
             <div class="table-container">
                 <div class="table-header-bar">
-                    <span><i class="fas fa-fire"></i> Heatmap — Glosa por Unidade × Competência</span>
+                    <span><i class="fas fa-fire"></i> Heatmap — Glosa por Unidade × Competência <small class="text-muted">(clique na unidade ou mês para investigar)</small></span>
                 </div>
                 <div id="heatmapGlosas" class="heatmap-container"></div>
             </div>
 
-            <div class="table-container">
-                <div class="table-header-bar"><span><i class="fas fa-table"></i> Detalhamento de Glosas por
-                        Unidade</span></div>
+            <!-- WORKSPACE DE AUDITORIA DE GLOSAS -->
+            <div class="table-container glosas-workspace-card">
+                <div class="table-header-bar">
+                    <span id="glosasTableTitle"><i class="fas fa-hospital"></i> Detalhamento de Glosas por Unidade (clique para investigar)</span>
+                </div>
+
+                <div class="glosas-tabs-bar">
+                    <div class="glosas-tabs-list" role="tablist" aria-label="Visões de Glosas">
+                        <button type="button" class="glosas-tab-btn active" data-tab="unidades" onclick="GlosasModule.setTab('unidades')">
+                            <i class="fas fa-hospital"></i> Por Unidade
+                        </button>
+                        <button type="button" class="glosas-tab-btn" data-tab="motivos" onclick="GlosasModule.setTab('motivos')">
+                            <i class="fas fa-tags"></i> Por Motivo da Glosa
+                        </button>
+                        <button type="button" class="glosas-tab-btn" data-tab="procedimentos" onclick="GlosasModule.setTab('procedimentos')">
+                            <i class="fas fa-stethoscope"></i> Por Procedimento / CBO
+                        </button>
+                    </div>
+                </div>
+
+                <div class="glosas-filters-bar">
+                    <div class="glosas-search-wrap">
+                        <i class="fas fa-search"></i>
+                        <input type="text" id="glosasSearchInput" class="glosas-search-input" placeholder="Buscar por unidade, CNES, procedimento, CBO ou motivo..." oninput="GlosasModule.setFilter('search', this.value)">
+                    </div>
+                    <select id="glosasFilterMotivo" class="glosas-filter-select" aria-label="Filtrar por motivo" onchange="GlosasModule.setFilter('motivo', this.value)">
+                        <option value="all">Todos os motivos</option>
+                    </select>
+                    <select id="glosasFilterCmp" class="glosas-filter-select" aria-label="Filtrar por competência" onchange="GlosasModule.setFilter('cmp', this.value)">
+                        <option value="all">Todas competências</option>
+                    </select>
+                    <button type="button" class="glosas-filter-clear" onclick="GlosasModule.clearFilters()">
+                        <i class="fas fa-eraser"></i> Limpar
+                    </button>
+                </div>
+
                 <table class="data-table" id="tableGlosas">
-                    <thead>
+                    <thead id="theadGlosas">
                         <tr>
                             <th>#</th>
-                            <th>Unidade</th>
+                            <th>Unidade / CNES</th>
+                            <th>Motivo Principal</th>
+                            <th class="text-center">Procs / CBOs</th>
                             <th class="text-right">Qtd. Glosada</th>
                             <th class="text-right">Valor Glosado (R$)</th>
                             <th class="text-right">% Glosa</th>
@@ -3678,7 +3707,8 @@
     <script src="js/download-sistema-module.js"></script>
     <script src="js/radar-blog.js"></script>
     <script src="js/comparativos-engine.js?v=20261203c"></script>
-    <script src="js/comparativos-module.js?v=20261203k"></script>
+    <script src="js/comparativos-module.js?v=20261204b"></script>
+    <script src="js/glosas-module.js?v=20261204a"></script>
 
     <!-- Script Principal da Aplicação -->
     <script src="js/app.js?v=20261204a"></script>

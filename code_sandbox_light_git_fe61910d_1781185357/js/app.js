@@ -745,6 +745,7 @@ function getEmptyData() {
         faturamentoMensal: [],
         procedimentos: [],
         cbos: [],
+        glosasDetalhadas: [],
         resumo: { qtdApresentada: 0, qtdAprovada: 0, qtdGlosada: 0, valApresentado: 0, valAprovado: 0, valGlosado: 0, pctAprovacaoQtd: 0, pctGlosaQtd: 0, totalUnidades: 0, pctAprovacaoVal: 0, pctGlosaVal: 0 },
         competencia: 'Sem dados'
     };
@@ -1044,6 +1045,69 @@ if (typeof window !== 'undefined') {
     window.getSelectedFilterLabels = getSelectedFilterLabels;
 }
 
+function buildGlosasDetalhadas(linhas) {
+    if (!Array.isArray(linhas) || linhas.length === 0) return [];
+    const map = {};
+    const round2 = (v) => Math.round((Number(v || 0) + Number.EPSILON) * 100) / 100;
+
+    linhas.forEach(l => {
+        if (!l) return;
+        const qtdGlos = Number(l.qtdGlosada || 0);
+        const valGlos = Number(l.valGlosado || 0);
+        if (qtdGlos <= 0 && valGlos <= 0) return;
+
+        const procCode = l.proc && String(l.proc).replace(/\D/g, '').length === 10 ? String(l.proc).trim() : '';
+        const cboCode = l.cbo && String(l.cbo).trim().match(/^[a-zA-Z0-9]{6}$/) ? String(l.cbo).trim() : '';
+        const motivoRaw = String(l.motivoGlosa || l.situacao || '').trim().replace(/\s+/g, ' ');
+        const motivo = (motivoRaw && motivoRaw.toUpperCase() !== 'APROVADO TOTALMENTE') ? motivoRaw : '';
+        const cmp = l.cmp || '';
+        const key = `${l.uId || ''}::${cmp}::${procCode}::${cboCode}::${motivo}`;
+
+        if (!map[key]) {
+            const cleanProc = procCode.replace(/\D/g, '');
+            const sigtapInfo = cleanProc && typeof window.getSigtapProcedimento === 'function'
+                ? window.getSigtapProcedimento(cleanProc)
+                : null;
+            const procDesc = procCode
+                ? (sigtapInfo?.nome || window.SIGTAP?.[cleanProc] || 'Procedimento ' + procCode)
+                : 'Procedimento não especificado';
+            const cboDesc = cboCode
+                ? (window.CBO_DICTIONARY?.[cboCode] || 'CBO ' + cboCode)
+                : 'CBO não informado';
+
+            map[key] = {
+                uId: l.uId || '',
+                uCnes: l.uCnes || '',
+                uNome: l.uNome || 'Unidade',
+                cmp,
+                mes: l.mes || (cmp ? cmp.split('/')[0] : ''),
+                proc: procCode,
+                procDesc,
+                cbo: cboCode,
+                cboDesc,
+                situacao: String(l.situacao || '').trim(),
+                motivo,
+                qtdApresentada: 0,
+                qtdAprovada: 0,
+                qtdGlosada: 0,
+                valApresentado: 0,
+                valAprovado: 0,
+                valGlosado: 0
+            };
+        }
+
+        const item = map[key];
+        item.qtdApresentada += Number(l.qtdApresentada || 0);
+        item.qtdAprovada += Number(l.qtdAprovada || 0);
+        item.qtdGlosada += qtdGlos;
+        item.valApresentado = round2(item.valApresentado + Number(l.valApresentado || 0));
+        item.valAprovado = round2(item.valAprovado + Number(l.valAprovado || 0));
+        item.valGlosado = round2(item.valGlosado + valGlos);
+    });
+
+    return Object.values(map).sort((a, b) => b.valGlosado - a.valGlosado || b.qtdGlosada - a.qtdGlosada);
+}
+
 function aggregateLinhas(linhas, cmpFallback, anoFallback, municipioFallback, ufFallback) {
     let uMap = {};
     let mesMap = {};
@@ -1080,8 +1144,12 @@ function aggregateLinhas(linhas, cmpFallback, anoFallback, municipioFallback, uf
                 pMap[l.proc] = { 
                     codigo: l.proc, 
                     descricao: sigtapInfo?.nome || window.SIGTAP?.[cleanCode] || 'Proc '+l.proc, 
+                    qtdApresentada: 0,
                     qtdAprovada: 0, 
+                    qtdGlosada: 0,
+                    valApresentado: 0,
                     valAprovado: 0, 
+                    valGlosado: 0,
                     valUnitario: vlSa,
                     valTabela: vlSa,
                     financiamento: sigtapInfo?.financiamento || '',
@@ -1091,8 +1159,12 @@ function aggregateLinhas(linhas, cmpFallback, anoFallback, municipioFallback, uf
                     cbos: {} 
                 };
             }
+            pMap[l.proc].qtdApresentada += Number(l.qtdApresentada || 0);
             pMap[l.proc].qtdAprovada += l.qtdAprovada;
+            pMap[l.proc].qtdGlosada += Number(l.qtdGlosada || 0);
+            pMap[l.proc].valApresentado = Math.round((pMap[l.proc].valApresentado + Number(l.valApresentado || 0) + Number.EPSILON) * 100) / 100;
             pMap[l.proc].valAprovado = Math.round((pMap[l.proc].valAprovado + l.valAprovado + Number.EPSILON) * 100) / 100;
+            pMap[l.proc].valGlosado = Math.round((pMap[l.proc].valGlosado + Number(l.valGlosado || 0) + Number.EPSILON) * 100) / 100;
         }
 
         const cboCandidate = (!procValid && l.proc && String(l.proc).trim().match(/^[a-zA-Z0-9]{6}$/) && !l.cbo)
@@ -1114,13 +1186,21 @@ function aggregateLinhas(linhas, cmpFallback, anoFallback, municipioFallback, uf
                 cboMap[cboCode] = { 
                     codigo: cboCode, 
                     descricao: window.CBO_DICTIONARY?.[cboCode] || 'CBO '+cboCode, 
+                    qtdApresentada: 0,
                     qtdAprovada: 0, 
+                    qtdGlosada: 0,
+                    valApresentado: 0,
                     valAprovado: 0, 
+                    valGlosado: 0,
                     procedimentos: {} 
                 };
             }
+            cboMap[cboCode].qtdApresentada += Number(l.qtdApresentada || 0);
             cboMap[cboCode].qtdAprovada += l.qtdAprovada;
+            cboMap[cboCode].qtdGlosada += Number(l.qtdGlosada || 0);
+            cboMap[cboCode].valApresentado = Math.round((cboMap[cboCode].valApresentado + Number(l.valApresentado || 0) + Number.EPSILON) * 100) / 100;
             cboMap[cboCode].valAprovado = Math.round((cboMap[cboCode].valAprovado + l.valAprovado + Number.EPSILON) * 100) / 100;
+            cboMap[cboCode].valGlosado = Math.round((cboMap[cboCode].valGlosado + Number(l.valGlosado || 0) + Number.EPSILON) * 100) / 100;
             
             if (procValid) {
                 if (!cboMap[cboCode].procedimentos[l.proc]) {
@@ -1203,7 +1283,8 @@ function aggregateLinhas(linhas, cmpFallback, anoFallback, municipioFallback, uf
         municipio: municipioFallback,
         uf: ufFallback,
         unidades, faturamentoMensal, procedimentos, cbos, resumo,
-        linhas
+        linhas,
+        glosasDetalhadas: buildGlosasDetalhadas(linhas)
     };
 }
 
@@ -1233,6 +1314,7 @@ function getFilteredData() {
         uf: window.datasets[0] ? window.datasets[0].uf : '',
         unidades: [], faturamentoMensal: [], procedimentos: [], cbos: [],
         linhas: [],
+        glosasDetalhadas: [],
         resumo: { qtdApresentada: 0, qtdAprovada: 0, qtdGlosada: 0, valApresentado: 0, valAprovado: 0, valGlosado: 0, pctAprovacaoQtd: 0, pctGlosaQtd: 0, totalUnidades: 0 }
     });
 
@@ -1297,6 +1379,7 @@ function getFilteredData() {
                     agg.procedimentos = [];
                     agg.cbos = [];
                     agg.linhas = [];
+                    agg.glosasDetalhadas = [];
                     agg.resumo = { qtdApresentada: 0, qtdAprovada: 0, qtdGlosada: 0, valApresentado: 0, valAprovado: 0, valGlosado: 0, pctAprovacaoQtd: 0, pctGlosaQtd: 0, totalUnidades: 0 };
                 } else {
                     const filteredCmps = Array.from(new Set(newLinhas.map(l => l.cmp).filter(Boolean))).sort(
@@ -1402,8 +1485,14 @@ function getFilteredData() {
         }).filter(c => c.valAprovado > 0 || c.qtdAprovada > 0).sort((a,b) => b.valAprovado - a.valAprovado);
     }
 
+    let glosasDetalhadas = Array.isArray(agg.glosasDetalhadas) ? [...agg.glosasDetalhadas] : [];
+    if (validUnitIds !== null) {
+        const unitIdSet = new Set(validUnitIds);
+        glosasDetalhadas = glosasDetalhadas.filter(g => unitIdSet.has(g.uId));
+    }
+
     const resumo = calcularResumo(unidades, faturamento);
-    return { ...agg, unidades, faturamentoMensal: faturamento, procedimentos, cbos, resumo, linhas: Array.isArray(agg.linhas) ? agg.linhas : [] };
+    return { ...agg, unidades, faturamentoMensal: faturamento, procedimentos, cbos, resumo, linhas: Array.isArray(agg.linhas) ? agg.linhas : [], glosasDetalhadas };
 }
 
 function calcularResumo(unidades, faturamento) {
@@ -2243,6 +2332,11 @@ function renderDashboardCbo(d) {
    DASHBOARD GLOSAS
    ========================================================= */
 function renderDashboardGlosas(d) {
+    if (typeof window !== 'undefined' && window.GlosasModule && typeof window.GlosasModule.render === 'function') {
+        window.GlosasModule.render(d);
+        return;
+    }
+
     const r = d.resumo;
     setEl('gKpiValGlosado', fmt.moeda(r.valGlosado));
     setEl('gKpiQtdGlosada', fmt.numero(r.qtdGlosada));
@@ -3602,15 +3696,21 @@ function buildAggregatedData(datasets) {
         faturamentoMensal: [],
         unidades: [],
         procedimentos: [],
-        cbos: []
+        cbos: [],
+        linhas: [],
+        glosasDetalhadas: []
     };
     
     let uMap = {};
     let pMap = {};
     let mMap = {};
     let cboMap = {};
+    let allLinhas = [];
     
     sortedDatasets.forEach(d => {
+        if (Array.isArray(d.linhas) && d.linhas.length > 0) {
+            allLinhas = allLinhas.concat(d.linhas);
+        }
         d.faturamentoMensal.forEach(m => {
             if (!mMap[m.nomeMes]) {
                 mMap[m.nomeMes] = { ...m, valoresPorUnidade: {} };
@@ -3808,6 +3908,8 @@ function buildAggregatedData(datasets) {
         return c;
     }).sort((a,b) => b.valAprovado - a.valAprovado);
     
+    agg.linhas = allLinhas;
+    agg.glosasDetalhadas = buildGlosasDetalhadas(allLinhas);
     return agg;
 }
 
@@ -4233,8 +4335,14 @@ function getReportFilteredData() {
         }).filter(c => c.valAprovado > 0 || c.qtdAprovada > 0).sort((a,b) => b.valAprovado - a.valAprovado);
     }
 
+    let glosasDetalhadas = Array.isArray(agg.glosasDetalhadas) ? [...agg.glosasDetalhadas] : [];
+    if (f.unidade !== 'all') {
+        const uId = String(f.unidade);
+        glosasDetalhadas = glosasDetalhadas.filter(g => String(g.uId) === uId);
+    }
+
     const resumo = calcularResumo(unidades, faturamento);
-    return { ...agg, unidades, faturamentoMensal: faturamento, procedimentos, cbos, resumo, linhas: Array.isArray(agg.linhas) ? agg.linhas : [] };
+    return { ...agg, unidades, faturamentoMensal: faturamento, procedimentos, cbos, resumo, linhas: Array.isArray(agg.linhas) ? agg.linhas : [], glosasDetalhadas };
 }
 
 window.getReportFilteredData = getReportFilteredData;

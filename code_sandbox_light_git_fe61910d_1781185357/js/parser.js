@@ -325,7 +325,9 @@ const Parser = {
                     const vlApvd = parseFloat(numMatch[4].replace(/\./g, '').replace(',', '.'));
 
                     const qtGlos = qtPrz - qtApvd;
-                    const vlGlos = vlPrz - vlApvd;
+                    const vlGlos = roundMoeda(vlPrz - vlApvd);
+                    const situacao = String(numMatch[5] || '').trim().replace(/\s+/g, ' ');
+                    const motivoGlosa = (qtGlos > 0 || vlGlos > 0) ? situacao : '';
 
                     // Acumular na Unidade (com arredondamento fidedigno a 2 decimais)
                     currentUnidade.qtdApresentada += qtPrz;
@@ -357,7 +359,9 @@ const Parser = {
                         qtdGlosada: qtGlos,
                         valApresentado: vlPrz,
                         valAprovado: vlApvd,
-                        valGlosado: vlGlos
+                        valGlosado: vlGlos,
+                        situacao: situacao,
+                        motivoGlosa: motivoGlosa
                     };
                     data.linhas.push(linhaFato);
 
@@ -451,8 +455,12 @@ const Parser = {
         const hasCorruptedProcs = Array.isArray(ds.procedimentos) && ds.procedimentos.some(
             p => p && p.codigo && !isSigtapProcCode(p.codigo)
         );
+        const needsSituacaoRepair = Array.isArray(ds.linhas)
+            && typeof ds.conteudoOriginal === 'string'
+            && ds.conteudoOriginal.trim().length > 0
+            && ds.linhas.some(l => l && (Number(l.qtdGlosada || 0) > 0 || Number(l.valGlosado || 0) > 0) && l.situacao === undefined);
 
-        if (!hasCorruptedLinhas && !hasCorruptedProcs) {
+        if (!hasCorruptedLinhas && !hasCorruptedProcs && !needsSituacaoRepair) {
             return { repaired: false, dataset: ds };
         }
 

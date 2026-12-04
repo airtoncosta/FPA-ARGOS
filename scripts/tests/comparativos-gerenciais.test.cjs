@@ -836,4 +836,48 @@ test('PDFExport.drawUnifiedHeader suporta customLine3 e extraFilterText preserva
     assert.equal(drawnTexts.some(t => t.startsWith('Competência: 10/2025')), true);
 });
 
+test('Serie Historica alterna cores de Total Periodo e Media conforme paridade da quantidade de periodos sem repetir cores adjacentes', () => {
+    const cssSrc = fs.readFileSync(
+        path.join(__dirname, '../../code_sandbox_light_git_fe61910d_1781185357/css/style.css'),
+        'utf8'
+    );
+    // CSS deve definir bandas azul e verde para as colunas de resumo
+    assert.match(cssSrc, /\.comp-temporal-table thead th\.comp-band-blue/);
+    assert.match(cssSrc, /\.comp-temporal-table tbody td\.comp-band-blue/);
+    assert.match(cssSrc, /\.comp-temporal-table thead th\.comp-band-green/);
+    assert.match(cssSrc, /\.comp-temporal-table tbody td\.comp-band-green/);
+
+    const twoMonthsData = {
+        municipio: 'BACABAL',
+        uf: 'MA',
+        competencia: '09/2026, 10/2026',
+        linhas: [
+            { uId: 'u_1', uCnes: '100', uNome: 'HOSPITAL MUNICIPAL', proc: '030101007-2', cbo: '225125', mes: '09', cmp: '09/2026', qtdApresentada: 10, qtdAprovada: 10, qtdGlosada: 0, valApresentado: 100, valAprovado: 100, valGlosado: 0 },
+            { uId: 'u_1', uCnes: '100', uNome: 'HOSPITAL MUNICIPAL', proc: '030101007-2', cbo: '225125', mes: '10', cmp: '10/2026', qtdApresentada: 20, qtdAprovada: 20, qtdGlosada: 0, valApresentado: 200, valAprovado: 200, valGlosado: 0 }
+        ]
+    };
+
+    const { mod, elMap } = loadComparativosModule();
+    elMap.get('compTemporalGranularity').value = 'mensal';
+    elMap.get('compTemporalDisplayMode').value = 'both';
+    mod.init();
+    mod.render(twoMonthsData);
+
+    // Com 2 meses (09/2026=even/azul, 10/2026=odd/verde): Total Periodo deve ser azul e Media deve ser verde
+    const evenHtml = elMap.get('compTemporalTableContainer').innerHTML;
+    assert.match(evenHtml, /<th[^>]*class="[^"]*comp-period-total[^"]*comp-band-blue[^"]*"[^>]*>Total Período<\/th>/);
+    assert.match(evenHtml, /<th[^>]*class="[^"]*comp-period-avg[^"]*comp-band-green[^"]*"[^>]*>Média<\/th>/);
+    assert.match(evenHtml, /<td[^>]*class="[^"]*comp-period-total[^"]*comp-band-blue[^"]*"/);
+    assert.match(evenHtml, /<td[^>]*class="[^"]*comp-period-avg[^"]*comp-band-green[^"]*"/);
+
+    // Com 1 periodo (quadrimestre de 09/2026+10/2026 => 3o Quad/2026 = even/azul): Total Periodo deve ser verde e Media deve ser azul
+    elMap.get('compTemporalGranularity').value = 'quadrimestre';
+    elMap.get('compTemporalGranularity').dispatchEvent({ type: 'change', target: elMap.get('compTemporalGranularity') });
+    const oddHtml = elMap.get('compTemporalTableContainer').innerHTML;
+    assert.match(oddHtml, /<th[^>]*class="[^"]*comp-period-total[^"]*comp-band-green[^"]*"[^>]*>Total Período<\/th>/);
+    assert.match(oddHtml, /<th[^>]*class="[^"]*comp-period-avg[^"]*comp-band-blue[^"]*"[^>]*>Média<\/th>/);
+    assert.match(oddHtml, /<td[^>]*class="[^"]*comp-period-total[^"]*comp-band-green[^"]*"/);
+    assert.match(oddHtml, /<td[^>]*class="[^"]*comp-period-avg[^"]*comp-band-blue[^"]*"/);
+});
+
 

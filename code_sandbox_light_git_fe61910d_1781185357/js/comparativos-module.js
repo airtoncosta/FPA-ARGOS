@@ -1040,14 +1040,17 @@
             cbo: 'Ocupação (CBO)'
         };
 
+        const totalBandCls = periods.length % 2 === 0 ? 'comp-band-blue' : 'comp-band-green';
+        const avgBandCls = periods.length % 2 === 0 ? 'comp-band-green' : 'comp-band-blue';
+
         const headerRow1 = [
             `<th rowspan="2">${escapeHtml(dimTitles[state.temporalDimension] || 'Descrição')}</th>`,
             ...periods.map((p, idx) => {
                 const pCls = idx % 2 === 0 ? 'comp-period-even' : 'comp-period-odd';
                 return `<th colspan="${colSpanPerPeriod}" class="${pCls} comp-group-start">${escapeHtml(p.label)}</th>`;
             }),
-            `<th colspan="${colSpanPerPeriod}" class="comp-period-total comp-group-start">Total Período</th>`,
-            `<th colspan="${colSpanPerPeriod}" class="comp-period-avg comp-group-start">Média</th>`,
+            `<th colspan="${colSpanPerPeriod}" class="comp-period-total ${totalBandCls} comp-group-start">Total Período</th>`,
+            `<th colspan="${colSpanPerPeriod}" class="comp-period-avg ${avgBandCls} comp-group-start">Média</th>`,
             '<th rowspan="2" class="comp-group-start">% Rede</th>',
             `<th rowspan="2" class="comp-group-start">Variação (${escapeHtml(multi.basePeriodKey || '—')} → ${escapeHtml(multi.lastPeriodKey || '—')})</th>`
         ].join('');
@@ -1057,8 +1060,8 @@
             `${showVal ? `<th class="${cls}${!showQtd ? ' comp-group-start' : ''}">Valor (R$)</th>` : ''}`;
         const headerRow2 = [
             ...periods.map((_, idx) => subColsHtml(idx % 2 === 0 ? 'comp-period-even' : 'comp-period-odd')),
-            subColsHtml('comp-period-total'),
-            subColsHtml('comp-period-avg')
+            subColsHtml(`comp-period-total ${totalBandCls}`),
+            subColsHtml(`comp-period-avg ${avgBandCls}`)
         ].join('');
 
         const renderCells = (cellObj, cls) => {
@@ -1071,8 +1074,8 @@
             <tr class="comp-temporal-total-row">
                 <td>${escapeHtml(totalRowLabel)}</td>
                 ${periods.map((p, idx) => renderCells((t.cells || {})[p.key], idx % 2 === 0 ? 'comp-period-even' : 'comp-period-odd')).join('')}
-                ${renderCells({ qtd: t.totalQtd, valor: t.totalValor }, 'comp-period-total')}
-                ${renderCells({ qtd: t.mediaQtd, valor: t.mediaValor }, 'comp-period-avg')}
+                ${renderCells({ qtd: t.totalQtd, valor: t.totalValor }, `comp-period-total ${totalBandCls}`)}
+                ${renderCells({ qtd: t.mediaQtd, valor: t.mediaValor }, `comp-period-avg ${avgBandCls}`)}
                 <td class="comp-group-start">100,0%</td>
                 <td class="comp-group-start">${periods.length >= 2 ? formatMultiDeltaBadge({ deltaValorAbs: t.deltaValorAbs, deltaValorPct: t.deltaValorPct, deltaQtdAbs: t.deltaQtdAbs, deltaQtdPct: t.deltaQtdPct }, mode) : '—'}</td>
             </tr>
@@ -1090,8 +1093,8 @@
                 return `<tr>
                     <td>${label}${zeradoTag}</td>
                     ${periods.map((p, idx) => renderCells(r.cells[p.key], idx % 2 === 0 ? 'comp-period-even' : 'comp-period-odd')).join('')}
-                    ${renderCells({ qtd: r.totalQtd, valor: r.totalValor }, 'comp-period-total')}
-                    ${renderCells({ qtd: r.mediaQtd, valor: r.mediaValor }, 'comp-period-avg')}
+                    ${renderCells({ qtd: r.totalQtd, valor: r.totalValor }, `comp-period-total ${totalBandCls}`)}
+                    ${renderCells({ qtd: r.mediaQtd, valor: r.mediaValor }, `comp-period-avg ${avgBandCls}`)}
                     <td class="comp-group-start">${escapeHtml(fmtPct(r.pctParticipacao))}</td>
                     <td class="comp-group-start">${periods.length >= 2 ? formatMultiDeltaBadge(r, mode) : '—'}</td>
                 </tr>`;
