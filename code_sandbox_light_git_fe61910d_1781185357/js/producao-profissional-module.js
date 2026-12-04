@@ -1273,9 +1273,16 @@ window.ProducaoProfissionalModule = {
     }
 };
 
-// Precarregamento automático de bases e dados em segundo plano
+// Precarregamento automático de bases e dados somente com sessão autenticada
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const autoInitProducaoProf = () => {
+        const hasSession = !!(
+            (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('argos_user')) ||
+            (typeof localStorage !== 'undefined' && localStorage.getItem('argos_user'))
+        );
+        if (!hasSession || !document.body || !document.body.classList.contains('logged-in')) {
+            return;
+        }
         if (window.ProducaoProfissionalModule) {
             window.ProducaoProfissionalModule.loadBases().then(() => {
                 window.ProducaoProfissionalModule.loadData();

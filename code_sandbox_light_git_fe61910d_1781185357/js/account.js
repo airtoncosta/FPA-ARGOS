@@ -5,12 +5,15 @@
 
 const AccountModule = {
     async init() {
-        await this.refreshAccountView();
+        const raw = sessionStorage.getItem('argos_user') || localStorage.getItem('argos_user');
+        if (raw && document.body && document.body.classList.contains('logged-in')) {
+            await this.refreshAccountView();
+        }
 
         // Sempre que clicar no footer (botão do perfil), atualiza a view para dados em tempo real
         document.addEventListener('click', async (e) => {
             const footerUser = e.target.closest('#headerUser');
-            if (footerUser) {
+            if (footerUser && (sessionStorage.getItem('argos_user') || localStorage.getItem('argos_user'))) {
                 await this.refreshAccountView();
             }
         });

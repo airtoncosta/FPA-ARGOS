@@ -4,8 +4,237 @@
  */
 
 /* =========================================================
-   INICIALIZAÇÃO
+   INICIALIZAÇÃO E CONTROLE DE SESSÃO AUTENTICADA
    ========================================================= */
+let _argosBootstrapPromise = null;
+let _argosBootstrappedUserKey = null;
+
+function getAuthenticatedUserSession() {
+    if (window.LoginModule && typeof window.LoginModule.getAuthenticatedUser === 'function') {
+        return window.LoginModule.getAuthenticatedUser();
+    }
+    try {
+        const raw = sessionStorage.getItem('argos_user') || localStorage.getItem('argos_user');
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && typeof parsed.username === 'string' && parsed.username.trim().length > 0) {
+            return parsed;
+        }
+    } catch (e) {}
+    return null;
+}
+
+function isUserSessionActive() {
+    return !!(getAuthenticatedUserSession() && document.body && document.body.classList.contains('logged-in'));
+}
+
+window.resetArgosBootstrapState = function () {
+    _argosBootstrapPromise = null;
+    _argosBootstrappedUserKey = null;
+};
+
+async function bootstrapArgosAuthenticatedSession(explicitUser = null) {
+    const userSession = explicitUser || getAuthenticatedUserSession();
+    if (!userSession || !document.body || !document.body.classList.contains('logged-in')) {
+        hideLoading();
+        return false;
+    }
+
+    const sessionKey = String(userSession.username || '').trim().toLowerCase();
+    if (_argosBootstrapPromise && _argosBootstrappedUserKey === sessionKey) {
+        return _argosBootstrapPromise;
+    }
+
+    _argosBootstrappedUserKey = sessionKey;
+    _argosBootstrapPromise = (async () => {
+        // Inicializar módulos protegidos somente após autenticação confirmada
+        if (window.BpaModule && typeof window.BpaModule.init === 'function') {
+            window.BpaModule.init();
+        }
+        if (window.ComparativosModule && typeof window.ComparativosModule.init === 'function') {
+            window.ComparativosModule.init();
+        }
+        if (window.UsersModule && typeof window.UsersModule.loadUsers === 'function') {
+            window.UsersModule.loadUsers().catch(err => console.error('Erro ao carregar usuários:', err));
+        }
+        if (window.ProducaoProfissionalModule && !window.ProducaoProfissionalModule.initialized && typeof window.ProducaoProfissionalModule.init === 'function') {
+            window.ProducaoProfissionalModule.init().catch(err => console.warn('Falha ao iniciar Produção Profissional:', err));
+        }
+
+        // Carregar dados do banco de dados ou fallback para empty/demo
+        try {
+            const savedSigtap = await AppDB.getItem('SIGTAP_DB');
+            if (savedSigtap) {
+                window.SIGTAP = { ...(window.SIGTAP || {}), ...savedSigtap };
+            }
+
+            // Se conectado ao Supabase, tenta sincronizar SIGTAP e Logo antes de carregar o faturamento local
+            if (SupabaseConfig.isConnected()) {
+                try {
+                    showToast('🔄 Sincronizando dados do Supabase...', 'info');
+                    
+                    // 1. Carregar Logo do Supabase
+                    const cloudLogo = await SupabaseService.loadLogo();
+                    if (cloudLogo) {
+                        localStorage.setItem('argos_custom_logo', cloudLogo);
+                        updateLogoPreview();
+                    }
+
+                    // Carregar Histórico de Logos do Supabase
+                    const cloudHistory = await SupabaseService.loadLogoHistory();
+                    if (cloudHistory && Array.isArray(cloudHistory) && cloudHistory.length > 0) {
+                        let localHistory = await AppDB.getItem('logos_history') || [];
+                        let merged = [...new Set([...cloudHistory, ...localHistory])].slice(0, 10);
+                        await AppDB.setItem('logos_history', merged);
+                        renderLogoHistory();
+                    }
+
+                    // 2. Carregar SIGTAP do Supabase
+                    const cloudSigtap = await SupabaseService.loadSigtap();
+                    if (cloudSigtap && Object.keys(cloudSigtap).length > 0) {
+                        window.SIGTAP = { ...(window.SIGTAP || {}), ...cloudSigtap };
+                        await AppDB.setItem('SIGTAP_DB', window.SIGTAP);
+                        
+                        const sigtapMeta = await AppDB.getItem('sigtap_meta') || { fileName: 'Nuvem Supabase', importDate: 'Sincronizado' };
+                        await AppDB.setItem('sigtap_meta', sigtapMeta);
+                    }
+
+                    // 3. Carregar Portaria do Supabase
+                    try {
+                        const cloudPortaria = await SupabaseService.loadPortariaDb();
+                        if (cloudPortaria && Object.keys(cloudPortaria).length > 0) {
+                            const localPortaria = await AppDB.getItem('PORTARIA_DB') || {};
+                            const mergedPortaria = { ...localPortaria, ...cloudPortaria };
+                            await AppDB.setItem('PORTARIA_DB', mergedPortaria);
+                        }
+                    } catch (portariaCloudErr) {
+                        console.error("Erro ao carregar portaria do Supabase na inicialização:", portariaCloudErr);
+                    }
+
+                    // Indica que o Supabase está conectado e ativo mudando a aparência do botão
+                    const btnCloud = document.getElementById('btnConfigSupabase');
+                    if (btnCloud) {
+                        btnCloud.style.backgroundColor = 'rgba(16, 185, 129, 0.16)';
+                        btnCloud.style.borderColor = 'rgba(52, 211, 153, 0.45)';
+                    }
+                } catch (cloudErr) {
+                    console.error("Erro de sincronização inicial com Supabase:", cloudErr);
+                    showToast('⚠️ Erro ao sincronizar dados da nuvem. Usando local...', 'warn');
+                }
+            }
+
+            // Configurar aba de importação de portaria (visível para ADM ou Superintendente com perm_importar)
+            const tabImportPortaria = document.getElementById('tabImportPortaria');
+            if (tabImportPortaria) {
+                if (userSession && (userSession.role === 'ADM' || (userSession.role === 'SUPERINTENDENTE' && userSession.perm_importar))) {
+                    tabImportPortaria.classList.remove('hidden');
+                } else {
+                    tabImportPortaria.classList.add('hidden');
+                }
+            }
+
+            // Inicializar UI multi-município (v4.0)
+            if (window.MunicipioContext) {
+                await MunicipioContext.initUI();
+            }
+
+            // CARREGAR DADOS: tentar município ativo do Supabase, senão fallback local
+            let dadosCarregados = false;
+            const uRole = (userSession && userSession.role ? userSession.role : '').toUpperCase().trim();
+            const uName = (userSession && userSession.username ? userSession.username : '').toLowerCase().trim();
+            const isAdmOrFrancileide = uRole === 'ADM' || uName === 'airton' || uName === 'francileide';
+
+            const municipioAtivo = window.MunicipioContext ? MunicipioContext.getAtivo() : null;
+            let autoLoadId = municipioAtivo ? municipioAtivo.id : null;
+
+            // Para usuários não-isentos (todos exceto ADM e Francileide), auto-carregar sempre Bacabal-MA
+            if (!isAdmOrFrancileide && userSession) {
+                if (SupabaseConfig.isConnected()) {
+                    try {
+                        const bases = await SupabaseService.listarResumoBasesNuvem();
+                        const bacabal = bases && bases.find(b => 
+                            (b.nome && b.nome.toUpperCase().includes('BACABAL')) &&
+                            (!b.uf || b.uf.toUpperCase() === 'MA')
+                        );
+                        if (bacabal) {
+                            autoLoadId = bacabal.id;
+                        } else {
+                            autoLoadId = await SupabaseService.registrarMunicipio('Bacabal', 'MA');
+                        }
+                    } catch(e) {
+                        console.error('Erro ao obter id do município Bacabal:', e);
+                    }
+                }
+            } else if (!autoLoadId && userSession && userSession.role === 'GERENTE' && userSession.municipio_vinculado && SupabaseConfig.isConnected()) {
+                 const parts = userSession.municipio_vinculado.split('-');
+                 const nomeMun = parts[0].trim();
+                 const ufMun = parts.length > 1 ? parts[1].trim() : '';
+                 try {
+                     autoLoadId = await SupabaseService.registrarMunicipio(nomeMun, ufMun);
+                 } catch(e) {
+                     console.error('Erro ao obter id do municipio vinculado', e);
+                 }
+            }
+
+            if (autoLoadId && SupabaseConfig.isConnected()) {
+                // Tentar carregar do município ativo previamente salvo ou de Bacabal
+                try {
+                    dadosCarregados = await MunicipioContext.carregarMunicipio(autoLoadId);
+                } catch (ctxErr) {
+                    console.error('Erro ao carregar município ativo do Supabase:', ctxErr);
+                }
+            }
+
+            if (!dadosCarregados) {
+                // Fallback: Carregar do IndexedDB local
+                const savedDatasets = await AppDB.getItem('datasets');
+                if (savedDatasets && savedDatasets.length > 0) {
+                    window.datasets = savedDatasets;
+                    if (typeof Parser !== 'undefined' && typeof Parser.repairDatasets === 'function') {
+                        const repaired = Parser.repairDatasets(window.datasets);
+                        if (repaired) {
+                            await AppDB.setItem('datasets', window.datasets);
+                        }
+                    }
+                    window.datasets.forEach(ds => {
+                        if (ds && ds.procedimentos) enrichProcedimentosWithSigtap(ds.procedimentos);
+                    });
+                    const agg = buildAggregatedData(window.datasets);
+                    await PortariaModule.loadPortariaForMunicipio(agg.municipio, agg.uf);
+                    loadData(agg);
+                    showToast(`✅ ${window.datasets.length} competência(s) carregada(s) do banco local!`, 'success');
+                } else {
+                    window.datasets = [];
+                    loadData(getEmptyData());
+
+                    const isVisitor = userSession && userSession.role === 'VISITANTE';
+                    const hasVinculado = userSession && userSession.municipio_vinculado;
+                    if (!isVisitor && !hasVinculado) {
+                        showModal('modalImportar');
+                        showToast('💡 Nenhum dado salvo. Importe um arquivo ou carregue os dados de demonstração.', 'info');
+                    } else {
+                        showToast('💡 Nenhum dado de faturamento foi encontrado no banco de dados local.', 'info');
+                    }
+                }
+            }
+
+            await renderArquivosManager();
+            
+            // Inicializar o estado visual correto da aba ativa
+            navigateTo('teto-mac');
+            return true;
+        } catch(e) {
+            console.error("Exceção na inicialização:", e);
+            showToast('ℹ️ Verificação de cache local concluída.', 'info');
+            return false;
+        }
+    })();
+
+    return _argosBootstrapPromise;
+}
+
+window.bootstrapArgosAuthenticatedSession = bootstrapArgosAuthenticatedSession;
+
 document.addEventListener('DOMContentLoaded', async () => {
     bindNavigation();
     bindFilters();
@@ -19,181 +248,19 @@ document.addEventListener('DOMContentLoaded', async () => {
     bindSupabase(); // Inicializa o controle do modal e ações do Supabase
     bindHeaderCompetenciaPopover();
 
-    // Inicializar Central de Produções BPA
-    if (window.BpaModule && typeof window.BpaModule.init === 'function') {
-        window.BpaModule.init();
+    // Bloqueio estrito pré-login: não carregar dados nem exibir overlays antes da autenticação
+    const userSession = getAuthenticatedUserSession();
+    if (!userSession) {
+        hideLoading();
+        window.datasets = [];
+        try { localStorage.removeItem('argos_municipio_ativo'); } catch (e) {}
+        return;
     }
-    if (window.ComparativosModule && typeof window.ComparativosModule.init === 'function') {
-        window.ComparativosModule.init();
+
+    if (document.body && !document.body.classList.contains('logged-in')) {
+        document.body.classList.add('logged-in');
     }
-
-    // Carregar dados do banco de dados ou fallback para empty/demo
-    try {
-        const savedSigtap = await AppDB.getItem('SIGTAP_DB');
-        if (savedSigtap) {
-            window.SIGTAP = { ...(window.SIGTAP || {}), ...savedSigtap };
-        }
-
-        // Se conectado ao Supabase, tenta sincronizar SIGTAP e Logo antes de carregar o faturamento local
-        if (SupabaseConfig.isConnected()) {
-            try {
-                showToast('🔄 Sincronizando dados do Supabase...', 'info');
-                
-                // 1. Carregar Logo do Supabase
-                const cloudLogo = await SupabaseService.loadLogo();
-                if (cloudLogo) {
-                    localStorage.setItem('argos_custom_logo', cloudLogo);
-                    updateLogoPreview();
-                }
-
-                // Carregar Histórico de Logos do Supabase
-                const cloudHistory = await SupabaseService.loadLogoHistory();
-                if (cloudHistory && Array.isArray(cloudHistory) && cloudHistory.length > 0) {
-                    let localHistory = await AppDB.getItem('logos_history') || [];
-                    let merged = [...new Set([...cloudHistory, ...localHistory])].slice(0, 10);
-                    await AppDB.setItem('logos_history', merged);
-                    renderLogoHistory();
-                }
-
-                // 2. Carregar SIGTAP do Supabase
-                const cloudSigtap = await SupabaseService.loadSigtap();
-                if (cloudSigtap && Object.keys(cloudSigtap).length > 0) {
-                    window.SIGTAP = { ...(window.SIGTAP || {}), ...cloudSigtap };
-                    await AppDB.setItem('SIGTAP_DB', window.SIGTAP);
-                    
-                    const sigtapMeta = await AppDB.getItem('sigtap_meta') || { fileName: 'Nuvem Supabase', importDate: 'Sincronizado' };
-                    await AppDB.setItem('sigtap_meta', sigtapMeta);
-                }
-
-                // 3. Carregar Portaria do Supabase
-                try {
-                    const cloudPortaria = await SupabaseService.loadPortariaDb();
-                    if (cloudPortaria && Object.keys(cloudPortaria).length > 0) {
-                        const localPortaria = await AppDB.getItem('PORTARIA_DB') || {};
-                        const mergedPortaria = { ...localPortaria, ...cloudPortaria };
-                        await AppDB.setItem('PORTARIA_DB', mergedPortaria);
-                    }
-                } catch (portariaCloudErr) {
-                    console.error("Erro ao carregar portaria do Supabase na inicialização:", portariaCloudErr);
-                }
-
-                // Indica que o Supabase está conectado e ativo mudando a aparência do botão
-                const btnCloud = document.getElementById('btnConfigSupabase');
-                if (btnCloud) {
-                    btnCloud.style.backgroundColor = 'rgba(16, 185, 129, 0.16)';
-                    btnCloud.style.borderColor = 'rgba(52, 211, 153, 0.45)';
-                }
-            } catch (cloudErr) {
-                console.error("Erro de sincronização inicial com Supabase:", cloudErr);
-                showToast('⚠️ Erro ao sincronizar dados da nuvem. Usando local...', 'warn');
-            }
-        }
-
-        // Configurar aba de importação de portaria (visível para ADM ou Superintendente com perm_importar)
-        const userSession = JSON.parse(sessionStorage.getItem('argos_user') || localStorage.getItem('argos_user') || 'null');
-        const tabImportPortaria = document.getElementById('tabImportPortaria');
-        if (tabImportPortaria) {
-            if (userSession && (userSession.role === 'ADM' || (userSession.role === 'SUPERINTENDENTE' && userSession.perm_importar))) {
-                tabImportPortaria.classList.remove('hidden');
-            } else {
-                tabImportPortaria.classList.add('hidden');
-            }
-        }
-
-        // Inicializar UI multi-município (v4.0)
-        if (window.MunicipioContext) {
-            await MunicipioContext.initUI();
-        }
-
-        // CARREGAR DADOS: tentar município ativo do Supabase, senão fallback local
-        let dadosCarregados = false;
-        const uRole = (userSession && userSession.role ? userSession.role : '').toUpperCase().trim();
-        const uName = (userSession && userSession.username ? userSession.username : '').toLowerCase().trim();
-        const isAdmOrFrancileide = uRole === 'ADM' || uName === 'airton' || uName === 'francileide';
-
-        const municipioAtivo = window.MunicipioContext ? MunicipioContext.getAtivo() : null;
-        let autoLoadId = municipioAtivo ? municipioAtivo.id : null;
-
-        // Para usuários não-isentos (todos exceto ADM e Francileide), auto-carregar sempre Bacabal-MA
-        if (!isAdmOrFrancileide && userSession) {
-            if (SupabaseConfig.isConnected()) {
-                try {
-                    const bases = await SupabaseService.listarResumoBasesNuvem();
-                    const bacabal = bases && bases.find(b => 
-                        (b.nome && b.nome.toUpperCase().includes('BACABAL')) &&
-                        (!b.uf || b.uf.toUpperCase() === 'MA')
-                    );
-                    if (bacabal) {
-                        autoLoadId = bacabal.id;
-                    } else {
-                        autoLoadId = await SupabaseService.registrarMunicipio('Bacabal', 'MA');
-                    }
-                } catch(e) {
-                    console.error('Erro ao obter id do município Bacabal:', e);
-                }
-            }
-        } else if (!autoLoadId && userSession && userSession.role === 'GERENTE' && userSession.municipio_vinculado && SupabaseConfig.isConnected()) {
-             const parts = userSession.municipio_vinculado.split('-');
-             const nomeMun = parts[0].trim();
-             const ufMun = parts.length > 1 ? parts[1].trim() : '';
-             try {
-                 autoLoadId = await SupabaseService.registrarMunicipio(nomeMun, ufMun);
-             } catch(e) {
-                 console.error('Erro ao obter id do municipio vinculado', e);
-             }
-        }
-
-        if (autoLoadId && SupabaseConfig.isConnected()) {
-            // Tentar carregar do município ativo previamente salvo ou de Bacabal
-            try {
-                dadosCarregados = await MunicipioContext.carregarMunicipio(autoLoadId);
-            } catch (ctxErr) {
-                console.error('Erro ao carregar município ativo do Supabase:', ctxErr);
-            }
-        }
-
-        if (!dadosCarregados) {
-            // Fallback: Carregar do IndexedDB local
-            const savedDatasets = await AppDB.getItem('datasets');
-            if (savedDatasets && savedDatasets.length > 0) {
-                window.datasets = savedDatasets;
-                if (typeof Parser !== 'undefined' && typeof Parser.repairDatasets === 'function') {
-                    const repaired = Parser.repairDatasets(window.datasets);
-                    if (repaired) {
-                        await AppDB.setItem('datasets', window.datasets);
-                    }
-                }
-                window.datasets.forEach(ds => {
-                    if (ds && ds.procedimentos) enrichProcedimentosWithSigtap(ds.procedimentos);
-                });
-                const agg = buildAggregatedData(window.datasets);
-                await PortariaModule.loadPortariaForMunicipio(agg.municipio, agg.uf);
-                loadData(agg);
-                showToast(`✅ ${window.datasets.length} competência(s) carregada(s) do banco local!`, 'success');
-            } else {
-                window.datasets = [];
-                loadData(getEmptyData());
-
-                const isVisitor = userSession && userSession.role === 'VISITANTE';
-                const hasVinculado = userSession && userSession.municipio_vinculado;
-                if (!isVisitor && !hasVinculado) {
-                    showModal('modalImportar');
-                    showToast('💡 Nenhum dado salvo. Importe um arquivo ou carregue os dados de demonstração.', 'info');
-                } else {
-                    showToast('💡 Nenhum dado de faturamento foi encontrado no banco de dados local.', 'info');
-                }
-            }
-        }
-
-        await renderArquivosManager();
-        
-        // Inicializar o estado visual correto da aba ativa
-        navigateTo('teto-mac');
-    } catch(e) {
-        console.error("Exceção na inicialização:", e);
-        // Apresenta uma mensagem de aviso mais amigável, conforme solicitado
-        showToast('ℹ️ Verificação de cache local concluída.', 'info');
-    }
+    await bootstrapArgosAuthenticatedSession(userSession);
 });
 
 function bindLimparDados() {
@@ -3887,7 +3954,10 @@ function bindModals() {
     });
 }
 
-function showModal(id) { document.getElementById(id)?.classList.remove('hidden'); }
+function showModal(id) {
+    if (!isUserSessionActive()) return;
+    document.getElementById(id)?.classList.remove('hidden');
+}
 function hideModal(id) { document.getElementById(id)?.classList.add('hidden'); }
 
 /* =========================================================
@@ -3925,8 +3995,8 @@ function capitalize(str) {
 
 function showToast(msg, type = '') {
     const loginContainer = document.getElementById('login-container');
-    if (loginContainer && !loginContainer.classList.contains('hidden')) {
-        // Ignora toasts de carregamento de fundo se a tela de login estiver visível
+    if (!isUserSessionActive() || (loginContainer && !loginContainer.classList.contains('hidden'))) {
+        // Ignora toasts de carregamento de fundo se não houver sessão autenticada ou a tela de login estiver visível
         return;
     }
 
@@ -3951,6 +4021,10 @@ function getLoadingSubtitle(msg) {
 }
 
 function showLoading(msg = 'Carregando...', sub) {
+    if (!isUserSessionActive()) {
+        hideLoading();
+        return;
+    }
     const ov = document.getElementById('loadingOverlay');
     const lbl = document.getElementById('loadingMsg');
     const subEl = document.getElementById('loadingSub');

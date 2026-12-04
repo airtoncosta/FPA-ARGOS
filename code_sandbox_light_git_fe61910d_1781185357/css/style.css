@@ -3386,7 +3386,10 @@ body:not(.logged-in) {
 
 body:not(.logged-in) #main-header,
 body:not(.logged-in) #sidebar,
-body:not(.logged-in) #main-content {
+body:not(.logged-in) #main-content,
+body:not(.logged-in) #loadingOverlay,
+body:not(.logged-in) #toast,
+body:not(.logged-in) .modal-overlay {
     display: none !important;
 }
 

@@ -10,12 +10,17 @@ const UsersModule = {
     currentHistoryUser: null,
 
     init() {
-        this.loadUsers();
         this.bindEvents();
     },
 
     async loadUsers() {
         try {
+            const raw = sessionStorage.getItem('argos_user') || localStorage.getItem('argos_user');
+            const parsed = raw ? JSON.parse(raw) : null;
+            if (!parsed || typeof parsed.username !== 'string' || !parsed.username.trim()) {
+                this.users = [];
+                return;
+            }
             if (window.SupabaseConfig && window.SupabaseConfig.isConnected()) {
                 this.users = await window.SupabaseService.getUsers();
             } else {

@@ -271,6 +271,7 @@ const BpaModule = {
     },
 
     async init() {
+        if (!this.getCurrentUser().username) return;
         this.sanitizeIfFirstRun();
         this.bindEvents();
         this.loadProducoes();
@@ -1959,6 +1960,10 @@ const BpaModule = {
     async loadProducoes() {
         const loadId = this.loadId = (this.loadId || 0) + 1;
         const username = this.getCurrentUser().username;
+        if (!username) {
+            this.producoes = [];
+            return;
+        }
         this.renderLoadingState(true);
         let loaded = [];
 

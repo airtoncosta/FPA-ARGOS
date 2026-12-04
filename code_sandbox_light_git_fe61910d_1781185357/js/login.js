@@ -122,7 +122,23 @@ const LoginModule = {
     },
 
     _isLoggedIn() {
-        return !!(sessionStorage.getItem('argos_user') || localStorage.getItem('argos_user'));
+        return !!this.getAuthenticatedUser();
+    },
+
+    getAuthenticatedUser() {
+        const raw = sessionStorage.getItem('argos_user') || localStorage.getItem('argos_user');
+        if (!raw) return null;
+        try {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object' && typeof parsed.username === 'string' && parsed.username.trim().length > 0) {
+                return parsed;
+            }
+        } catch (e) {
+            console.warn('Sessão de usuário inválida detectada e removida.');
+        }
+        sessionStorage.removeItem('argos_user');
+        localStorage.removeItem('argos_user');
+        return null;
     },
 
     showInactivityWarning() {
@@ -557,10 +573,17 @@ const LoginModule = {
             await window.AccountModule.refreshAccountView();
         }
 
-        // Sincronizar Logomarca e SIGTAP da nuvem (Supabase) ao logar
+        if (typeof window.bootstrapArgosAuthenticatedSession === 'function') {
+            await window.bootstrapArgosAuthenticatedSession(user);
+            if (typeof hideModal === 'function') {
+                hideModal('modalImportar');
+            }
+            return;
+        }
+
+        // Fallback caso bootstrap principal ainda não esteja disponível (ex.: testes isolados)
         if (window.SupabaseConfig && window.SupabaseConfig.isConnected() && window.SupabaseService) {
             try {
-                // Sincronizar Logo
                 const cloudLogo = await window.SupabaseService.loadLogo();
                 if (cloudLogo) {
                     localStorage.setItem('argos_custom_logo', cloudLogo);
@@ -570,7 +593,6 @@ const LoginModule = {
             }
 
             try {
-                // Sincronizar SIGTAP
                 const cloudSigtap = await window.SupabaseService.loadSigtap();
                 if (cloudSigtap && Object.keys(cloudSigtap).length > 0) {
                     window.SIGTAP = { ...(window.SIGTAP || {}), ...cloudSigtap };
@@ -585,17 +607,14 @@ const LoginModule = {
             }
         }
 
-        // Dispara re-render da central de arquivos caso o app principal esteja carregado
         if (window.renderArquivosManager) {
             await window.renderArquivosManager();
         }
 
-        // Re-inicializa a UI de contexto de município com a nova sessão
         if (window.MunicipioContext && typeof window.MunicipioContext.initUI === 'function') {
             await window.MunicipioContext.initUI();
         }
 
-        // Auto-load do município de Bacabal-MA para todos os usuários, EXCETO ADM e Francileide
         const uRole = (user.role || '').toUpperCase().trim();
         const uName = (user.username || '').toLowerCase().trim();
         const isAdmOrFrancileide = uRole === 'ADM' || uName === 'airton' || uName === 'francileide';
@@ -604,7 +623,6 @@ const LoginModule = {
             await this.carregarBasePadraoBacabal();
         }
 
-        // Garante que o modal de importar seja fechado caso tenha aberto no background
         if (typeof hideModal === 'function') {
             hideModal('modalImportar');
         }
@@ -762,16 +780,10 @@ const LoginModule = {
     },
 
     checkSession() {
-        const userStr = sessionStorage.getItem('argos_user') || localStorage.getItem('argos_user');
-        if (userStr) {
-            try {
-                const user = JSON.parse(userStr);
-                this.loginUI(user);
-                this.resetInactivityTimer();
-            } catch (e) {
-                console.error("Erro ao ler sessão do usuário:", e);
-                this.showLoginUI();
-            }
+        const user = this.getAuthenticatedUser();
+        if (user) {
+            this.loginUI(user);
+            this.resetInactivityTimer();
         } else {
             this.showLoginUI();
         }
@@ -780,6 +792,15 @@ const LoginModule = {
     showLoginUI() {
         this.clearInactivityTimer();
         document.body.classList.remove('logged-in');
+        if (typeof window.resetArgosBootstrapState === 'function') {
+            window.resetArgosBootstrapState();
+        }
+        try {
+            localStorage.removeItem('argos_municipio_ativo');
+        } catch (e) {}
+        document.getElementById('loadingOverlay')?.classList.add('hidden');
+        document.getElementById('modalImportar')?.classList.add('hidden');
+        window.datasets = [];
 
         const loginContainer = document.getElementById('login-container');
         if (loginContainer) {

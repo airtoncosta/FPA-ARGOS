@@ -99,6 +99,11 @@ const MunicipioContext = {
      * @returns {Promise<boolean>} sucesso
      */
     async carregarMunicipio(municipioId) {
+        const activeUser = this.getUserSession();
+        if (!activeUser || (typeof document !== 'undefined' && document.body && !document.body.classList.contains('logged-in'))) {
+            if (typeof hideLoading === 'function') hideLoading();
+            return false;
+        }
         try {
             showLoading('Carregando dados do município...');
 
@@ -263,7 +268,13 @@ const MunicipioContext = {
      */
     getUserSession() {
         try {
-            return JSON.parse(sessionStorage.getItem('argos_user') || localStorage.getItem('argos_user') || 'null');
+            const raw = sessionStorage.getItem('argos_user') || localStorage.getItem('argos_user');
+            if (!raw) return null;
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object' && typeof parsed.username === 'string' && parsed.username.trim().length > 0) {
+                return parsed;
+            }
+            return null;
         } catch (e) {
             return null;
         }
@@ -274,6 +285,7 @@ const MunicipioContext = {
      */
     async initUI() {
         const userSession = this.getUserSession();
+        if (!userSession) return;
         const temAcesso = this.temAcessoMulti(userSession);
 
         // Badge de contexto
