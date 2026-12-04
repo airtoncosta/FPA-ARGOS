@@ -299,13 +299,10 @@
                 <i class="fas fa-tachometer-alt"></i><span>Produção Ambulatorial</span>
             </li>
             <li class="nav-item" data-section="comparativos">
-                <i class="fas fa-columns"></i><span>Comparativos Gerenciais</span>
+                <i class="fas fa-columns"></i><span>Série Histórica</span>
             </li>
             <li class="nav-item" data-section="faturamento">
                 <i class="fas fa-dollar-sign"></i><span>Faturamento</span>
-            </li>
-            <li class="nav-item" data-section="eficiencia">
-                <i class="fas fa-chart-bar"></i><span>Eficiência</span>
             </li>
             <li class="nav-item" data-section="unidades">
                 <i class="fas fa-hospital"></i><span>Unidades</span>
@@ -1181,11 +1178,11 @@
             </div>
         </section>
 
-        <!-- ======================== SEÇÃO COMPARATIVOS GERENCIAIS ======================== -->
+        <!-- ======================== SEÇÃO SÉRIE HISTÓRICA ======================== -->
         <section id="section-comparativos" class="content-section">
             <div class="section-header comp-section-header">
                 <div>
-                    <h2><i class="fas fa-columns"></i> Comparativos Gerenciais — Sala de Situação</h2>
+                    <h2><i class="fas fa-columns"></i> Série Histórica — Sala de Situação</h2>
                     <div class="section-badge">Visão comparativa entre Unidades, Valores, Subgrupos SIGTAP e Evolução Temporal para Secretaria de Saúde</div>
                 </div>
                 <div class="comp-header-actions">
@@ -1367,68 +1364,11 @@
             </div>
         </section>
 
-        <!-- ======================== SEÇÃO EFICIÊNCIA ======================== -->
-        <section id="section-eficiencia" class="content-section">
-            <div class="section-header">
-                <h2><i class="fas fa-chart-bar"></i> Eficiência de Faturamento por Unidade</h2>
-                <div class="section-badge" id="lblRankingDesempenho">Ranking de Desempenho — Sem Dados</div>
-            </div>
-
-            <div class="table-container">
-                <div class="table-header-bar">
-                    <span><i class="fas fa-list-ol"></i> Tabela de Eficiência — Ordenado por Maior Valor Aprovado</span>
-                    <div class="table-controls">
-                        <input type="text" id="searchEficiencia" placeholder="🔍 Buscar unidade..."
-                            class="table-search">
-                        <select id="filterEficienciaStatus" class="table-filter-select">
-                            <option value="all">Todos os status</option>
-                            <option value="EXCELENTE">✅ Excelente</option>
-                            <option value="BOA">✔️ Boa</option>
-                            <option value="REGULAR">⚠️ Regular</option>
-                            <option value="CRITICA">❌ Crítica</option>
-                        </select>
-                        <button class="btn-table-export" id="btnExportEficienciaPDF"
-                            title="Exportar tabela de eficiência para PDF">
-                            <i class="fas fa-file-pdf"></i> PDF
-                        </button>
-                    </div>
-                </div>
-                <table class="data-table table-eficiencia" id="tableEficiencia">
-                    <thead>
-                        <tr>
-                            <th class="text-center">#</th>
-                            <th>Unidade de Saúde</th>
-                            <th class="text-right">Qtd. Apresentada</th>
-                            <th class="text-right">Qtd. Aprovada</th>
-                            <th class="text-right">% Aprovação (Qtd)</th>
-                            <th class="text-right">Valor Apresentado</th>
-                            <th class="text-right">Valor Aprovado</th>
-                            <th class="text-right">% Financeiro</th>
-                            <th class="text-right">Glosa (R$)</th>
-                            <th class="text-center">Status</th>
-                        </tr>
-                    </thead>
-                    <tbody id="tbodyEficiencia"></tbody>
-                </table>
-            </div>
-
-            <div class="charts-row">
-                <div class="chart-card chart-large">
-                    <div class="chart-header"><span><i class="fas fa-chart-bar"></i> % Aprovação Financeira por
-                            Unidade</span></div>
-                    <div style="height:22.8571rem;"><canvas id="chartEficienciaBar"></canvas></div>
-                </div>
-                <div class="chart-card">
-                    <div class="chart-header"><span><i class="fas fa-chart-pie"></i> Distribuição de Status</span></div>
-                    <div style="height:22.8571rem;"><canvas id="chartStatusDist"></canvas></div>
-                </div>
-            </div>
-        </section>
-
-        <!-- ======================== SEÇÃO UNIDADES ======================== -->
+        <!-- ======================== SEÇÃO UNIDADES (UNIFICADA COM EFICIÊNCIA) ======================== -->
         <section id="section-unidades" class="content-section">
             <div class="section-header">
                 <h2><i class="fas fa-hospital"></i> Painel de Unidades Executoras</h2>
+                <div class="section-badge" id="lblRankingDesempenho">Ranking de Desempenho — Sem Dados</div>
             </div>
 
             <div id="unidadeSelector" class="unidade-selector">
@@ -1439,20 +1379,30 @@
 
                 <div class="table-container" style="margin-top: 1.7857rem;">
                     <div class="table-header-bar">
-                        <span><i class="fas fa-hospital"></i> Lista de Unidades Executoras</span>
+                        <span><i class="fas fa-list-ol"></i> Desempenho &amp; Eficiência por Unidade</span>
                         <div class="table-controls">
+                            <select id="filterEficienciaStatus" class="table-filter-select">
+                                <option value="all">Todos os status</option>
+                                <option value="EXCELENTE">✅ Excelente</option>
+                                <option value="BOA">✔️ Boa</option>
+                                <option value="REGULAR">⚠️ Regular</option>
+                                <option value="CRITICA">❌ Crítica</option>
+                            </select>
                             <button class="btn-table-export" id="btnExportUnidadesPDF"
-                                title="Exportar tabela de unidades para PDF">
+                                title="Exportar tabela de unidades e eficiência para PDF">
                                 <i class="fas fa-file-pdf"></i> PDF
                             </button>
                         </div>
                     </div>
-                    <table class="data-table" id="tableUnidades">
+                    <table class="data-table table-eficiencia" id="tableEficiencia">
                         <thead>
                             <tr>
                                 <th class="text-center">#</th>
                                 <th>Unidade de Saúde</th>
+                                <th class="text-right">Qtd. Apresentada</th>
                                 <th class="text-right">Qtd. Aprovada</th>
+                                <th class="text-right">% Aprovação (Qtd)</th>
+                                <th class="text-right">Valor Apresentado</th>
                                 <th class="text-right" style="cursor: pointer;"
                                     onclick="toggleSortUnidades('valAprovado')" id="thUnidadeValAprovado"
                                     title="Ordenar por Valor Aprovado (Maior para Menor)">Valor Aprovado (R$) <i
@@ -1460,14 +1410,27 @@
                                         style="font-size: 0.72rem; margin-left: 0.2857rem; opacity: 0.7;"></i></th>
                                 <th class="text-right" style="cursor: pointer;"
                                     onclick="toggleSortUnidades('pctAprovacao')" id="thUnidadePctAprovacao"
-                                    title="Ordenar por % Aprovação (Maior para Menor)">% Aprovação <i
+                                    title="Ordenar por % Aprovação Financeira (Maior para Menor)">% Financeiro <i
                                         class="fas fa-sort-amount-down"
                                         style="font-size: 0.72rem; margin-left: 0.2857rem; opacity: 0.7;"></i></th>
+                                <th class="text-right">Glosa (R$)</th>
                                 <th class="text-center">Status</th>
                             </tr>
                         </thead>
-                        <tbody id="tbodyUnidadesMenu"></tbody>
+                        <tbody id="tbodyEficiencia"></tbody>
                     </table>
+                </div>
+
+                <div class="charts-row">
+                    <div class="chart-card chart-large">
+                        <div class="chart-header"><span><i class="fas fa-chart-bar"></i> % Aprovação Financeira por
+                                Unidade</span></div>
+                        <div style="height:22.8571rem;"><canvas id="chartEficienciaBar"></canvas></div>
+                    </div>
+                    <div class="chart-card">
+                        <div class="chart-header"><span><i class="fas fa-chart-pie"></i> Distribuição de Status</span></div>
+                        <div style="height:22.8571rem;"><canvas id="chartStatusDist"></canvas></div>
+                    </div>
                 </div>
             </div>
 
@@ -2737,7 +2700,7 @@
     </div>
 
     <!-- ===== OVERLAY MODO APRESENTAÇÃO (SECRETARIA DE SAÚDE) ===== -->
-    <div id="comparativosPresentationOverlay" class="comp-presentation-overlay hidden" role="dialog" aria-modal="true" aria-label="Modo Apresentação Comparativos Gerenciais">
+    <div id="comparativosPresentationOverlay" class="comp-presentation-overlay hidden" role="dialog" aria-modal="true" aria-label="Modo Apresentação Série Histórica">
         <div class="comp-pres-header">
             <div class="comp-pres-brand">
                 <i class="fas fa-chart-pie"></i>
@@ -3652,9 +3615,9 @@
             <i class="fas fa-stethoscope"></i>
             <span>Procedimentos</span>
         </div>
-        <div class="bottom-nav-item" data-target="eficiencia">
-            <i class="fas fa-chart-pie"></i>
-            <span>Eficiência</span>
+        <div class="bottom-nav-item" data-target="unidades">
+            <i class="fas fa-hospital"></i>
+            <span>Unidades</span>
         </div>
         <div class="bottom-nav-item" id="btn-bottom-mais">
             <i class="fas fa-ellipsis-h"></i>
@@ -3678,6 +3641,8 @@
     <script src="js/sigtap.js"></script>
     <script src="js/cbo.js"></script>
     <script src="js/scaar_logo.js?v=4.0.0"></script>
+    <script src="js/nova-bacabal-logo.js?v=20261204a"></script>
+    <script src="js/excel-header.js?v=20261204a"></script>
     <script src="js/municipios-br.js"></script>
 
     <!-- Parsers e Motores Auxiliares -->

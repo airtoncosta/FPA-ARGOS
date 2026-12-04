@@ -1856,37 +1856,48 @@ window.CnesModule = (function () {
                     color: { argb: 'FFDC2626' }
                 };
 
-                // ─── ABA 1: Colaboradores & Vínculos ───
-                const ws1 = wb.addWorksheet('Colaboradores & Vínculos', {
-                    views: [{ state: 'frozen', ySplit: 1 }]
-                });
+                const excelHeaderHelper = (typeof ArgosExcelHeader !== 'undefined')
+                    ? ArgosExcelHeader
+                    : ((typeof window !== 'undefined' && window.ArgosExcelHeader) ? window.ArgosExcelHeader : null);
+                const cnesSubtitle = `Município: ${state.municipio || 'Bacabal'} - ${state.uf || 'MA'} | Competência: ${compLabel}`;
 
+                // ─── ABA 1: Colaboradores & Vínculos ───
+                const ws1 = wb.addWorksheet('Colaboradores & Vínculos');
                 const headersWs1 = [
                     'CNES', 'Estabelecimento de Saúde', 'Nome do Profissional', 'CNS',
                     'CBO', 'Ocupação / Cargo', 'CH Amb', 'CH Hosp', 'CH Outros', 'CH Total',
                     'Atende SUS', 'Tipo de Vínculo', 'Subtipo', 'Situação', 'Dt. Atribuição', 'Portaria 134/2011'
                 ];
+                const h1Info = excelHeaderHelper
+                    ? excelHeaderHelper.applyHeader(ws1, wb, {
+                        colCount: headersWs1.length,
+                        reportTitle: 'CNES — Colaboradores & Vínculos',
+                        subtitle: cnesSubtitle
+                    })
+                    : null;
+                ws1.views = [{ state: 'frozen', ySplit: h1Info ? h1Info.tableStartRow : 1 }];
 
                 ws1.columns = [
-                    { header: headersWs1[0], key: 'cnes', width: 12 },
-                    { header: headersWs1[1], key: 'estabelecimento', width: 48 },
-                    { header: headersWs1[2], key: 'nome', width: 48 },
-                    { header: headersWs1[3], key: 'cns', width: 18 },
-                    { header: headersWs1[4], key: 'cbo', width: 12 },
-                    { header: headersWs1[5], key: 'ocupacao', width: 48 },
-                    { header: headersWs1[6], key: 'chAmb', width: 12 },
-                    { header: headersWs1[7], key: 'chHosp', width: 12 },
-                    { header: headersWs1[8], key: 'chOutros', width: 12 },
-                    { header: headersWs1[9], key: 'chTotal', width: 12 },
-                    { header: headersWs1[10], key: 'atendimentoSus', width: 13 },
-                    { header: headersWs1[11], key: 'tipoVinculo', width: 48 },
-                    { header: headersWs1[12], key: 'subtipo', width: 37 },
-                    { header: headersWs1[13], key: 'situacao', width: 12 },
-                    { header: headersWs1[14], key: 'dtAtribuicao', width: 22 },
-                    { header: headersWs1[15], key: 'portaria134', width: 45 }
+                    { key: 'cnes', width: 26 },
+                    { key: 'estabelecimento', width: 48 },
+                    { key: 'nome', width: 48 },
+                    { key: 'cns', width: 18 },
+                    { key: 'cbo', width: 12 },
+                    { key: 'ocupacao', width: 48 },
+                    { key: 'chAmb', width: 12 },
+                    { key: 'chHosp', width: 12 },
+                    { key: 'chOutros', width: 12 },
+                    { key: 'chTotal', width: 12 },
+                    { key: 'atendimentoSus', width: 13 },
+                    { key: 'tipoVinculo', width: 48 },
+                    { key: 'subtipo', width: 37 },
+                    { key: 'situacao', width: 12 },
+                    { key: 'dtAtribuicao', width: 22 },
+                    { key: 'portaria134', width: 45 }
                 ];
+                if (excelHeaderHelper) excelHeaderHelper.ensureLogoColumnWidth(ws1);
 
-                const headerRow1 = ws1.getRow(1);
+                const headerRow1 = ws1.addRow(headersWs1);
                 headerRow1.height = 24;
                 headerRow1.eachCell((cell) => {
                     cell.fill = headerNavyFill;
@@ -1949,27 +1960,33 @@ window.CnesModule = (function () {
                 });
 
                 // ─── ABA 2: Estabelecimentos ───
-                const ws2 = wb.addWorksheet('Estabelecimentos', {
-                    views: [{ state: 'frozen', ySplit: 1 }]
-                });
-
+                const ws2 = wb.addWorksheet('Estabelecimentos');
                 const headersWs2 = [
                     'CNES', 'Nome Fantasia', 'Razão Social', 'Tipo de Unidade',
                     'Gestão', 'Município', 'UF', `Qtd Profissionais (${compLabel})`
                 ];
+                const h2Info = excelHeaderHelper
+                    ? excelHeaderHelper.applyHeader(ws2, wb, {
+                        colCount: headersWs2.length,
+                        reportTitle: 'CNES — Estabelecimentos de Saúde',
+                        subtitle: cnesSubtitle
+                    })
+                    : null;
+                ws2.views = [{ state: 'frozen', ySplit: h2Info ? h2Info.tableStartRow : 1 }];
 
                 ws2.columns = [
-                    { header: headersWs2[0], key: 'cnes', width: 12 },
-                    { header: headersWs2[1], key: 'nomeFantasia', width: 50 },
-                    { header: headersWs2[2], key: 'razaoSocial', width: 50 },
-                    { header: headersWs2[3], key: 'tipoUnidade', width: 50 },
-                    { header: headersWs2[4], key: 'tipoGestao', width: 12 },
-                    { header: headersWs2[5], key: 'municipio', width: 31 },
-                    { header: headersWs2[6], key: 'uf', width: 12 },
-                    { header: headersWs2[7], key: 'qtdProfissionais', width: 30 }
+                    { key: 'cnes', width: 26 },
+                    { key: 'nomeFantasia', width: 50 },
+                    { key: 'razaoSocial', width: 50 },
+                    { key: 'tipoUnidade', width: 50 },
+                    { key: 'tipoGestao', width: 12 },
+                    { key: 'municipio', width: 31 },
+                    { key: 'uf', width: 12 },
+                    { key: 'qtdProfissionais', width: 30 }
                 ];
+                if (excelHeaderHelper) excelHeaderHelper.ensureLogoColumnWidth(ws2);
 
-                const headerRow2 = ws2.getRow(1);
+                const headerRow2 = ws2.addRow(headersWs2);
                 headerRow2.height = 24;
                 headerRow2.eachCell((cell) => {
                     cell.fill = headerNavyFill;
@@ -2005,26 +2022,32 @@ window.CnesModule = (function () {
                 });
 
                 // ─── ABA 3: Auditoria Portaria 134 ───
-                const ws3 = wb.addWorksheet('Auditoria Portaria 134', {
-                    views: [{ state: 'frozen', ySplit: 1 }]
-                });
-
+                const ws3 = wb.addWorksheet('Auditoria Portaria 134');
                 const headersWs3 = [
                     'CNS', 'Nome do Profissional', 'Vínculos na Rede',
                     'CH Semanal Total', 'Estabelecimentos', 'Ocupações', 'Parecer de Auditoria'
                 ];
+                const h3Info = excelHeaderHelper
+                    ? excelHeaderHelper.applyHeader(ws3, wb, {
+                        colCount: headersWs3.length,
+                        reportTitle: 'CNES — Auditoria Portaria 134/2011',
+                        subtitle: cnesSubtitle
+                    })
+                    : null;
+                ws3.views = [{ state: 'frozen', ySplit: h3Info ? h3Info.tableStartRow : 1 }];
 
                 ws3.columns = [
-                    { header: headersWs3[0], key: 'cns', width: 18 },
-                    { header: headersWs3[1], key: 'nome', width: 41 },
-                    { header: headersWs3[2], key: 'vinculos', width: 19 },
-                    { header: headersWs3[3], key: 'chTotal', width: 19 },
-                    { header: headersWs3[4], key: 'estabelecimentos', width: 52 },
-                    { header: headersWs3[5], key: 'ocupacoes', width: 25 },
-                    { header: headersWs3[6], key: 'parecer', width: 52 }
+                    { key: 'cns', width: 26 },
+                    { key: 'nome', width: 41 },
+                    { key: 'vinculos', width: 19 },
+                    { key: 'chTotal', width: 19 },
+                    { key: 'estabelecimentos', width: 52 },
+                    { key: 'ocupacoes', width: 25 },
+                    { key: 'parecer', width: 52 }
                 ];
+                if (excelHeaderHelper) excelHeaderHelper.ensureLogoColumnWidth(ws3);
 
-                const headerRow3 = ws3.getRow(1);
+                const headerRow3 = ws3.addRow(headersWs3);
                 headerRow3.height = 24;
                 headerRow3.eachCell((cell) => {
                     cell.fill = headerCrimsonFill;

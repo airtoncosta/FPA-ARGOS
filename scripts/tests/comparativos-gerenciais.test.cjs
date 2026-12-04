@@ -450,19 +450,26 @@ test('ComparativosModule.exportPDF e exportExcel geram PDF Comparativo e Excel p
             this.name = name;
             this.columns = [];
             this.rows = [];
+            this.cells = new Map();
             this.addedImages = [];
             this.autoFilter = null;
         }
         addRow(r) {
+            const arr = Array.isArray(r) ? r : Object.values(r);
+            const rowIdx = this.rows.length + 1;
             const rowObj = {
-                values: r,
+                values: arr,
                 height: 18,
                 font: null,
                 fill: null,
-                eachCell(cb) {
-                    (Array.isArray(r) ? r : Object.values(r)).forEach((v, idx) => cb({ value: v, numFmt: '', alignment: {}, border: {}, font: {}, fill: {} }, idx + 1));
+                eachCell(cbOrOpts, maybeCb) {
+                    const cb = typeof cbOrOpts === 'function' ? cbOrOpts : maybeCb;
+                    arr.forEach((v, idx) => cb({ value: v, numFmt: '', alignment: {}, border: {}, font: {}, fill: {} }, idx + 1));
                 }
             };
+            arr.forEach((v, idx) => {
+                this.cells.set(`${rowIdx}:${idx + 1}`, { value: v, font: {}, fill: {}, alignment: {}, border: {}, numFmt: '' });
+            });
             this.rows.push(rowObj);
             return rowObj;
         }
@@ -470,8 +477,15 @@ test('ComparativosModule.exportPDF e exportExcel geram PDF Comparativo e Excel p
             while (this.rows.length < idx) this.addRow([]);
             return this.rows[idx - 1];
         }
-        getCell() {
-            return { value: '', font: {}, fill: {}, alignment: {}, border: {}, numFmt: '' };
+        getCell(r, c) {
+            const key = `${r}:${c}`;
+            if (!this.cells.has(key)) {
+                this.cells.set(key, { value: '', font: {}, fill: {}, alignment: {}, border: {}, numFmt: '' });
+            }
+            return this.cells.get(key);
+        }
+        getColumn() {
+            return { width: 14 };
         }
         mergeCells() {}
         addImage(id, pos) {
@@ -568,7 +582,10 @@ test('ComparativosModule.exportPDF e exportExcel geram PDF Comparativo e Excel p
     );
     assert.equal(workbookImages.length >= 1, true);
     const resumoWs = worksheets.find(w => w.name === 'Resumo_Executivo');
-    assert.match(JSON.stringify(resumoWs.rows[0].values), /ARGOS/);
+    assert.equal(resumoWs.getCell(1, 2).value, 'PREFEITURA MUNICIPAL DE BACABAL-MA');
+    assert.equal(resumoWs.getCell(2, 2).value, 'SECRETARIA MUNICIPAL DE SAÚDE');
+    assert.equal(resumoWs.getCell(3, 2).value, 'SUPERINTENDÊNCIA DE CONTROLE, AVALIAÇÃO, AUDITORIA E REGULAÇÃO - SCAAR');
+    assert.equal(resumoWs.getCell(4, 2).value, 'CNPJ 07.186.334/0001-40');
     const matrizWs = worksheets.find(w => w.name === 'Matriz_Unidade_Subgrupo');
     const matrizAllRows = JSON.stringify(matrizWs.rows.map(r => r.values));
     assert.match(matrizAllRows, /0301/);

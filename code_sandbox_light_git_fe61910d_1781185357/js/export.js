@@ -1542,126 +1542,24 @@ const PDFExport = {
     },
 
     exportUnidadesPDF() {
-        const d = APP_STATE.filteredData || APP_STATE.data;
-        if (!d) { showToast('⚠️ Carregue os dados antes de exportar.', 'warn'); return; }
-
-        showLoading('Gerando PDF de Unidades...');
-
-        setTimeout(async () => {
-            try {
-                const scaarImg = window.SCAAR_LOGO_BASE64 || null;
-                const { jsPDF } = window.jspdf;
-
-                const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-                const pageW = doc.internal.pageSize.getWidth();
-                const pageH = doc.internal.pageSize.getHeight();
-                const margin = 14;
-
-                const headerInfo = await this.drawUnifiedHeader(doc, d, 'Relatório de Unidades Executoras', pageW, margin);
-                const tableStartY = Math.max(45, Math.ceil((headerInfo ? headerInfo.headerBottomY : 30) + 14));
-
-                const rows = [];
-                const rowsDOM = document.querySelectorAll('#tableUnidades tbody tr');
-                
-                const parseQtd = (str) => parseInt(str.replace(/\./g, '')) || 0;
-                const parseMoeda = (str) => parseFloat(str.replace(/[R$\s]/g, '').replace(/\./g, '').replace(',', '.')) || 0;
-
-                let totalQtd = 0;
-                let totalVal = 0;
-
-                rowsDOM.forEach((row) => {
-                    if (row.style.display === 'none') return;
-                    
-                    const cells = row.querySelectorAll('td');
-                    if (cells.length >= 6) {
-                        const qtd = parseQtd(cells[2].textContent.trim());
-                        const val = parseMoeda(cells[3].textContent.trim());
-                        
-                        // Remover emojis e caracteres estranhos do status
-                        const cleanStatusText = cells[5].textContent.trim()
-                            .replace(/[✅✔️⚠️❌]+/g, '')
-                            .trim();
-
-                        totalQtd += qtd;
-                        totalVal += val;
-
-                        rows.push([
-                            cells[0].textContent.trim(),
-                            cells[1].textContent.trim(),
-                            cells[2].textContent.trim(),
-                            cells[3].textContent.trim(),
-                            cells[4].textContent.trim(),
-                            cleanStatusText,
-                        ]);
-                    }
-                });
-
-                // Adicionar linha de total
-                rows.push([
-                    'TOTAL',
-                    '',
-                    totalQtd.toLocaleString('pt-BR'),
-                    'R$ ' + totalVal.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-                    '',
-                    ''
-                ]);
-
-                const rowCount = rows.length; // Inclui a linha de total
-                const useCompactLayout = rowCount <= 25;
-                const dynamicFontSize = useCompactLayout ? 7.0 : 7.5;
-                const dynamicCellPadding = useCompactLayout ? 1.6 : 2.5;
-
-                doc.autoTable({
-                    startY: tableStartY,
-                    margin: { left: margin, right: margin },
-                    head: [['#', 'Unidade de Saúde', 'Qtd. Aprovada', 'Valor Aprovado (R$)', '% Aprovação', 'Status']],
-                    body: rows,
-                    styles: { 
-                        fontSize: dynamicFontSize, 
-                        cellPadding: dynamicCellPadding, 
-                        halign: 'center', 
-                        lineWidth: 0, 
-                        textColor: 0 
-                    },
-                    headStyles: { fillColor: [30, 64, 175], textColor: 255, fontStyle: 'bold', halign: 'center' },
-                    columnStyles: {
-                        0: { halign: 'center', fontStyle: 'bold', cellWidth: 18 },
-                        1: { halign: 'left', cellWidth: 120 }
-                    },
-                    alternateRowStyles: { fillColor: [235, 240, 246] },
-                    didParseCell: data => {
-                        if (data.row.index === rows.length - 1) {
-                            data.cell.styles.fillColor = [30, 64, 175];
-                            data.cell.styles.textColor = 255;
-                            data.cell.styles.fontStyle = 'bold';
-                            data.cell.styles.fontSize = 9.5;
-                        }
-                    },
-                    didDrawPage: data => this.drawTableCard(doc, data, 'PAINEL DE UNIDADES EXECUTORAS')
-                });
-
-                const totalPages = doc.internal.getNumberOfPages();
-                for (let i = 1; i <= totalPages; i++) {
-                    doc.setPage(i);
-                    this.addFooter(doc, pageW, pageH, i, totalPages, scaarImg);
-                }
-
-                doc.save(`ARGOS_Unidades_${d.municipio || (APP_STATE.data && APP_STATE.data.municipio) || 'Bacabal'}_${d.ano || '2026'}.pdf`);
-                showToast('✅ PDF de Unidades exportado com sucesso!', 'success');
-            } catch(e) {
-                console.error(e);
-                showToast('❌ Erro ao gerar PDF de Unidades: ' + e.message, 'error');
-            } finally {
-                hideLoading();
-            }
-        }, 800);
+        return this.exportEficienciaPDF({
+            title: 'Relatório de Unidades Executoras — Desempenho & Eficiência',
+            cardTitle: 'PAINEL DE UNIDADES EXECUTORAS',
+            filePrefix: 'ARGOS_Unidades',
+            toastLabel: 'Unidades'
+        });
     },
 
-    exportEficienciaPDF() {
+    exportEficienciaPDF(opts = {}) {
         const d = APP_STATE.filteredData || APP_STATE.data;
         if (!d) { showToast('⚠️ Carregue os dados antes de exportar.', 'warn'); return; }
 
-        showLoading('Gerando PDF de Eficiência...');
+        const title = opts.title || 'Relatório de Eficiência de Faturamento por Unidade';
+        const cardTitle = opts.cardTitle || 'EFICIÊNCIA DE FATURAMENTO POR UNIDADE';
+        const filePrefix = opts.filePrefix || 'ARGOS_Eficiencia';
+        const toastLabel = opts.toastLabel || 'Eficiência';
+
+        showLoading(`Gerando PDF de ${toastLabel}...`);
 
         setTimeout(async () => {
             try {
@@ -1673,7 +1571,7 @@ const PDFExport = {
                 const pageH = doc.internal.pageSize.getHeight();
                 const margin = 14;
 
-                const headerInfo = await this.drawUnifiedHeader(doc, d, 'Relatório de Eficiência de Faturamento por Unidade', pageW, margin);
+                const headerInfo = await this.drawUnifiedHeader(doc, d, title, pageW, margin);
                 const tableStartY = Math.max(45, Math.ceil((headerInfo ? headerInfo.headerBottomY : 30) + 14));
 
                 const rows = [];
@@ -1788,7 +1686,7 @@ const PDFExport = {
                             else if (val === 'CRITICA') { data.cell.styles.textColor = [183, 28, 28]; data.cell.styles.fontStyle = 'bold'; }
                         }
                     },
-                    didDrawPage: data => this.drawTableCard(doc, data, 'EFICIÊNCIA DE FATURAMENTO POR UNIDADE')
+                    didDrawPage: data => this.drawTableCard(doc, data, cardTitle)
                 });
 
                 const totalPages = doc.internal.getNumberOfPages();
@@ -1797,11 +1695,11 @@ const PDFExport = {
                     this.addFooter(doc, pageW, pageH, i, totalPages, scaarImg);
                 }
 
-                doc.save(`ARGOS_Eficiencia_${d.municipio || (APP_STATE.data && APP_STATE.data.municipio) || 'Bacabal'}_${d.ano || '2026'}.pdf`);
-                showToast('✅ PDF de Eficiência exportado com sucesso!', 'success');
+                doc.save(`${filePrefix}_${d.municipio || (APP_STATE.data && APP_STATE.data.municipio) || 'Bacabal'}_${d.ano || '2026'}.pdf`);
+                showToast(`✅ PDF de ${toastLabel} exportado com sucesso!`, 'success');
             } catch(e) {
                 console.error(e);
-                showToast('❌ Erro ao gerar PDF de Eficiência: ' + e.message, 'error');
+                showToast(`❌ Erro ao gerar PDF de ${toastLabel}: ` + e.message, 'error');
             } finally {
                 hideLoading();
             }
@@ -2042,93 +1940,189 @@ const PDFExport = {
    ========================================================= */
 const ExcelExport = {
 
+    _getExcelJS() {
+        if (typeof ExcelJS !== 'undefined' && ExcelJS && ExcelJS.Workbook) return ExcelJS;
+        if (typeof window !== 'undefined' && window.ExcelJS && window.ExcelJS.Workbook) return window.ExcelJS;
+        return null;
+    },
+
+    _getHeaderHelper() {
+        if (typeof ArgosExcelHeader !== 'undefined') return ArgosExcelHeader;
+        if (typeof window !== 'undefined' && window.ArgosExcelHeader) return window.ArgosExcelHeader;
+        return null;
+    },
+
+    _buildSubtitle(d) {
+        const mun = d.municipio || (typeof APP_STATE !== 'undefined' && APP_STATE.data && APP_STATE.data.municipio) || 'Bacabal';
+        const uf = d.uf || (typeof APP_STATE !== 'undefined' && APP_STATE.data && APP_STATE.data.uf) || 'MA';
+        const cmp = d.competencia || d.ano || 'Consolidado';
+        const dataStr = (typeof fmt !== 'undefined' && fmt && typeof fmt.data === 'function')
+            ? fmt.data()
+            : new Date().toLocaleDateString('pt-BR');
+        return `Município: ${mun} - ${uf} | Competência: ${cmp} | Gerado em: ${dataStr}`;
+    },
+
+    _createStyledSheet(wb, d, sheetName, reportTitle, widths, tableHeaders) {
+        const headerHelper = this._getHeaderHelper();
+        const colCount = Math.max(tableHeaders ? tableHeaders.length : 2, widths ? widths.length : 2);
+        const ws = wb.addWorksheet(sheetName);
+        let tableStartRow = 1;
+        if (headerHelper) {
+            const info = headerHelper.applyHeader(ws, wb, {
+                colCount,
+                reportTitle,
+                subtitle: this._buildSubtitle(d)
+            });
+            tableStartRow = info.tableStartRow;
+        }
+        const minLogoW = headerHelper ? headerHelper.MIN_LOGO_COL_WIDTH : 26;
+        (widths || []).forEach((w, idx) => {
+            const col = ws.getColumn(idx + 1);
+            col.width = idx === 0 ? Math.max(w, minLogoW) : w;
+        });
+        if (Array.isArray(tableHeaders) && tableHeaders.length > 0) {
+            const hdrRow = ws.addRow(tableHeaders);
+            if (headerHelper) {
+                headerHelper.styleTableHeaderRow(hdrRow);
+            }
+            ws.views = [{ state: 'frozen', ySplit: tableStartRow }];
+        } else {
+            ws.views = [{ state: 'frozen', ySplit: Math.max(1, tableStartRow - 1) }];
+        }
+        return ws;
+    },
+
+    _styleDataRow(row, numFmts = {}, isTotal = false) {
+        const borderThin = {
+            top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+            left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+            bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+            right: { style: 'thin', color: { argb: 'FFE2E8F0' } }
+        };
+        row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+            cell.border = borderThin;
+            cell.font = isTotal
+                ? { name: 'Calibri', size: 10.5, bold: true, color: { argb: 'FFFFFFFF' } }
+                : { name: 'Calibri', size: 10, color: { argb: 'FF0F172A' } };
+            if (isTotal) {
+                cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
+            }
+            if (numFmts[colNumber]) {
+                cell.numFmt = numFmts[colNumber];
+            }
+            cell.alignment = {
+                vertical: 'middle',
+                horizontal: typeof cell.value === 'number' ? 'right' : 'left'
+            };
+        });
+    },
+
     export() {
         const d = window.getReportFilteredData() || APP_STATE.data;
-        if (!d) { showToast('⚠️ Carregue os dados antes de exportar.', 'warn'); return; }
+        if (!d) { showToast('⚠️ Carregue os dados antes de exportar.', 'warn'); return Promise.resolve(false); }
 
         showLoading('Gerando Excel...');
 
-        setTimeout(() => {
-            try {
-                const wb = XLSX.utils.book_new();
+        return new Promise((resolve) => {
+            setTimeout(async () => {
+                try {
+                    const mun = d.municipio || (APP_STATE.data && APP_STATE.data.municipio) || 'Bacabal';
+                    const comp = d.competencia?.replace(/\s/g, '_') || d.ano || 'Consolidado';
+                    const filename = `ARGOS_${mun}_${comp}.xlsx`;
 
-                // ── ABA 1: RESUMO (Resumo Geral KPIs) ──
-                const chkResumo = document.getElementById('chkResumo')?.checked ?? true;
-                if (chkResumo) {
-                    this.addResumo(wb, d);
+                    const chkResumo = document.getElementById('chkResumo')?.checked ?? true;
+                    const chkFaturamento = document.getElementById('chkFaturamento')?.checked ?? true;
+                    const chkEficiencia = document.getElementById('chkEficiencia')?.checked ?? true;
+                    const chkProcedimentos = document.getElementById('chkProcedimentos')?.checked ?? true;
+                    const chkCbo = document.getElementById('chkCbo')?.checked ?? true;
+                    const chkGlosas = document.getElementById('chkGlosas')?.checked ?? true;
+                    const chkAuditoria = document.getElementById('chkAuditoria')?.checked ?? true;
+                    const chkRegulacao = document.getElementById('chkRegulacao')?.checked ?? true;
+
+                    const ExcelJSClass = this._getExcelJS();
+                    const headerHelper = this._getHeaderHelper();
+
+                    if (ExcelJSClass && headerHelper) {
+                        const wb = new ExcelJSClass.Workbook();
+                        wb.creator = 'FPA ARGOS';
+                        wb.lastModifiedBy = 'FPA ARGOS';
+                        wb.created = new Date();
+
+                        if (chkResumo) this.addResumo(wb, d);
+                        if (chkFaturamento && d.faturamentoMensal.length > 0) this.addFaturamentoMensal(wb, d);
+                        if (chkEficiencia && d.unidades.length > 0) {
+                            this.addUnidades(wb, d);
+                            this.addEficiencia(wb, d);
+                        }
+                        if (chkProcedimentos && d.procedimentos.length > 0) this.addProcedimentos(wb, d);
+                        if (chkCbo && d.cbos && d.cbos.length > 0) this.addCbo(wb, d);
+                        if (chkGlosas) this.addGlosas(wb, d);
+                        if (chkAuditoria) this.addAuditoria(wb, d);
+                        if (chkRegulacao && d.unidades.length > 0) this.addRegulacao(wb, d);
+
+                        await headerHelper.downloadWorkbook(wb, filename);
+                        showToast('✅ Excel exportado com sucesso!', 'success');
+                        resolve(true);
+                        return;
+                    }
+
+                    // Fallback SheetJS caso ExcelJS não esteja carregado
+                    const wb = XLSX.utils.book_new();
+                    if (chkResumo) this.addResumo(wb, d);
+                    if (chkFaturamento && d.faturamentoMensal.length > 0) this.addFaturamentoMensal(wb, d);
+                    if (chkEficiencia && d.unidades.length > 0) {
+                        this.addUnidades(wb, d);
+                        this.addEficiencia(wb, d);
+                    }
+                    if (chkProcedimentos && d.procedimentos.length > 0) this.addProcedimentos(wb, d);
+                    if (chkCbo && d.cbos && d.cbos.length > 0) this.addCbo(wb, d);
+                    if (chkGlosas) this.addGlosas(wb, d);
+                    if (chkAuditoria) this.addAuditoria(wb, d);
+                    if (chkRegulacao && d.unidades.length > 0) this.addRegulacao(wb, d);
+
+                    XLSX.writeFile(wb, filename);
+                    showToast('✅ Excel exportado com sucesso!', 'success');
+                    resolve(true);
+                } catch (e) {
+                    console.error(e);
+                    showToast('❌ Erro ao gerar Excel: ' + e.message, 'error');
+                    resolve(false);
+                } finally {
+                    hideLoading();
                 }
-
-                // ── ABA 2: FATURAMENTO MENSAL ──
-                const chkFaturamento = document.getElementById('chkFaturamento')?.checked ?? true;
-                if (chkFaturamento && d.faturamentoMensal.length > 0) {
-                    this.addFaturamentoMensal(wb, d);
-                }
-
-                // ── ABA 3: UNIDADES & EFICIÊNCIA ──
-                const chkEficiencia = document.getElementById('chkEficiencia')?.checked ?? true;
-                if (chkEficiencia && d.unidades.length > 0) {
-                    this.addUnidades(wb, d);
-                    this.addEficiencia(wb, d);
-                }
-
-                // ── ABA 4: PROCEDIMENTOS ──
-                const chkProcedimentos = document.getElementById('chkProcedimentos')?.checked ?? true;
-                if (chkProcedimentos && d.procedimentos.length > 0) {
-                    this.addProcedimentos(wb, d);
-                }
-
-                // ── ABA CBO: OCUPAÇÕES (CBO) ──
-                const chkCbo = document.getElementById('chkCbo')?.checked ?? true;
-                if (chkCbo && d.cbos && d.cbos.length > 0) {
-                    this.addCbo(wb, d);
-                }
-
-                // ── ABA 5: GLOSAS ──
-                const chkGlosas = document.getElementById('chkGlosas')?.checked ?? true;
-                if (chkGlosas) {
-                    this.addGlosas(wb, d);
-                }
-
-                // ── ABA 6: AUDITORIA ──
-                const chkAuditoria = document.getElementById('chkAuditoria')?.checked ?? true;
-                if (chkAuditoria) {
-                    this.addAuditoria(wb, d);
-                }
-
-                // ── ABA 7: REGULAÇÃO ──
-                const chkRegulacao = document.getElementById('chkRegulacao')?.checked ?? true;
-                if (chkRegulacao && d.unidades.length > 0) {
-                    this.addRegulacao(wb, d);
-                }
-
-                XLSX.writeFile(wb, `ARGOS_${d.municipio || (APP_STATE.data && APP_STATE.data.municipio) || 'Bacabal'}_${d.competencia?.replace(/\s/g, '_') || d.ano}.xlsx`);
-                showToast('✅ Excel exportado com sucesso!', 'success');
-            } catch(e) {
-                console.error(e);
-                showToast('❌ Erro ao gerar Excel: ' + e.message, 'error');
-            } finally {
-                hideLoading();
-            }
-        }, 600);
+            }, 600);
+        });
     },
 
     addResumo(wb, d) {
         const r = d.resumo;
+        const rowsData = [
+            ['Procedimentos Apresentados', r.qtdApresentada, '#,##0'],
+            ['Procedimentos Aprovados', r.qtdAprovada, '#,##0'],
+            ['Procedimentos Glosados', r.qtdGlosada, '#,##0'],
+            ['% Aprovação (Qtd)', r.pctAprovacaoQtd / 100, '0.00%'],
+            ['% Glosa (Qtd)', r.pctGlosaQtd / 100, '0.00%'],
+            ['Valor Apresentado (R$)', r.valApresentado, 'R$ #,##0.00'],
+            ['Valor Aprovado (R$)', r.valAprovado, 'R$ #,##0.00'],
+            ['Valor Glosado (R$)', r.valGlosado, 'R$ #,##0.00'],
+            ['Total de Unidades', r.totalUnidades, '#,##0']
+        ];
+
+        if (typeof wb.addWorksheet === 'function') {
+            const ws = this._createStyledSheet(wb, d, 'Resumo', 'RESUMO GERAL DO PERÍODO', [36, 22], ['Indicador', 'Valor']);
+            rowsData.forEach(([label, val, numFmt]) => {
+                this._styleDataRow(ws.addRow([label, val]), { 2: numFmt });
+            });
+            return;
+        }
+
         const rows = [
             ['ARGOS — SIA/SUS'],
             [`Município: ${d.municipio || (APP_STATE.data && APP_STATE.data.municipio) || 'Bacabal'} — ${d.uf}`, '', `Competência: ${d.competencia}`],
             [],
             ['RESUMO GERAL DO PERÍODO'],
             ['Indicador', 'Valor'],
-            ['Procedimentos Apresentados', r.qtdApresentada],
-            ['Procedimentos Aprovados', r.qtdAprovada],
-            ['Procedimentos Glosados', r.qtdGlosada],
-            ['% Aprovação (Qtd)', r.pctAprovacaoQtd / 100],
-            ['% Glosa (Qtd)', r.pctGlosaQtd / 100],
-            ['Valor Apresentado (R$)', r.valApresentado],
-            ['Valor Aprovado (R$)', r.valAprovado],
-            ['Valor Glosado (R$)', r.valGlosado],
-            ['Total de Unidades', r.totalUnidades],
+            ...rowsData.map(([label, val]) => [label, val]),
             [`Gerado em: ${fmt.data()}`]
         ];
         const ws = XLSX.utils.aoa_to_sheet(rows);
@@ -2145,18 +2139,25 @@ const ExcelExport = {
             m.pctAprovado / 100
         ]);
 
-        // Total
         const tot = {
-            qtdApres: d.faturamentoMensal.reduce((s,m) => s + m.qtdApresentada, 0),
-            qtdAprov: d.faturamentoMensal.reduce((s,m) => s + m.qtdAprovada, 0),
-            qtdGlos:  d.faturamentoMensal.reduce((s,m) => s + m.qtdGlosada, 0),
-            valApres: d.faturamentoMensal.reduce((s,m) => s + m.valApresentado, 0),
-            valAprov: d.faturamentoMensal.reduce((s,m) => s + m.valAprovado, 0),
-            valGlos:  d.faturamentoMensal.reduce((s,m) => s + m.valGlosado, 0),
+            qtdApres: d.faturamentoMensal.reduce((s, m) => s + m.qtdApresentada, 0),
+            qtdAprov: d.faturamentoMensal.reduce((s, m) => s + m.qtdAprovada, 0),
+            qtdGlos: d.faturamentoMensal.reduce((s, m) => s + m.qtdGlosada, 0),
+            valApres: d.faturamentoMensal.reduce((s, m) => s + m.valApresentado, 0),
+            valAprov: d.faturamentoMensal.reduce((s, m) => s + m.valAprovado, 0),
+            valGlos: d.faturamentoMensal.reduce((s, m) => s + m.valGlosado, 0)
         };
-        rows.push(['TOTAL GERAL', '', tot.qtdApres, tot.qtdAprov, tot.qtdGlos, tot.valApres, tot.valAprov, tot.valGlos, tot.qtdApres > 0 ? tot.qtdAprov / tot.qtdApres : 0]);
+        const totalRow = ['TOTAL GERAL', '', tot.qtdApres, tot.qtdAprov, tot.qtdGlos, tot.valApres, tot.valAprov, tot.valGlos, tot.qtdApres > 0 ? tot.qtdAprov / tot.qtdApres : 0];
 
-        const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
+        if (typeof wb.addWorksheet === 'function') {
+            const ws = this._createStyledSheet(wb, d, 'Faturamento Mensal', 'FATURAMENTO APROVADO POR MÊS', [26, 14, 16, 16, 14, 20, 20, 16, 12], header);
+            const fmts = { 3: '#,##0', 4: '#,##0', 5: '#,##0', 6: 'R$ #,##0.00', 7: 'R$ #,##0.00', 8: 'R$ #,##0.00', 9: '0.00%' };
+            rows.forEach(r => this._styleDataRow(ws.addRow(r), fmts));
+            this._styleDataRow(ws.addRow(totalRow), fmts, true);
+            return;
+        }
+
+        const ws = XLSX.utils.aoa_to_sheet([header, ...rows, totalRow]);
         ws['!cols'] = [{ wch: 14 }, { wch: 14 }, { wch: 16 }, { wch: 16 }, { wch: 14 }, { wch: 20 }, { wch: 20 }, { wch: 16 }, { wch: 12 }];
         XLSX.utils.book_append_sheet(wb, ws, 'Faturamento Mensal');
     },
@@ -2164,14 +2165,21 @@ const ExcelExport = {
     addUnidades(wb, d) {
         const header = ['Rank', 'CNES', 'Unidade', 'Tipo', 'Qtd. Aprovada', 'Valor Aprovado (R$)', '% do Total', 'Qtd. Glosada', 'Valor Glosado (R$)', '% Aprovação'];
         const rows = [...d.unidades]
-            .sort((a,b) => b.valAprovado - a.valAprovado)
+            .sort((a, b) => b.valAprovado - a.valAprovado)
             .map((u, i) => [
-                i+1, u.cnes || '', u.nome, u.tipo || '',
+                i + 1, u.cnes || '', u.nome, u.tipo || '',
                 u.qtdAprovada, u.valAprovado,
                 u.pctDoTotal / 100,
                 u.qtdGlosada, u.valGlosado,
                 u.pctAprovacaoVal / 100
             ]);
+
+        if (typeof wb.addWorksheet === 'function') {
+            const ws = this._createStyledSheet(wb, d, 'Unidades', 'PRODUÇÃO E FATURAMENTO POR UNIDADE', [26, 12, 42, 24, 15, 19, 12, 14, 18, 13], header);
+            const fmts = { 1: '#,##0', 5: '#,##0', 6: 'R$ #,##0.00', 7: '0.00%', 8: '#,##0', 9: 'R$ #,##0.00', 10: '0.00%' };
+            rows.forEach(r => this._styleDataRow(ws.addRow(r), fmts));
+            return;
+        }
 
         const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
         ws['!cols'] = [{ wch: 6 }, { wch: 10 }, { wch: 40 }, { wch: 25 }, { wch: 14 }, { wch: 18 }, { wch: 10 }, { wch: 14 }, { wch: 16 }, { wch: 12 }];
@@ -2181,7 +2189,7 @@ const ExcelExport = {
     addEficiencia(wb, d) {
         const header = ['Unidade', 'CNES', 'Qtd. Apresentada', 'Qtd. Aprovada', '% Qtd', 'Valor Apresentado (R$)', 'Valor Aprovado (R$)', '% Financeiro', 'Valor Glosado (R$)', 'Status'];
         const rows = [...d.unidades]
-            .sort((a,b) => b.valAprovado - a.valAprovado)
+            .sort((a, b) => b.valAprovado - a.valAprovado)
             .map(u => {
                 const s = classificarStatus(u.pctAprovacaoVal);
                 return [
@@ -2195,6 +2203,13 @@ const ExcelExport = {
                 ];
             });
 
+        if (typeof wb.addWorksheet === 'function') {
+            const ws = this._createStyledSheet(wb, d, 'Eficiência', 'EFICIÊNCIA DE FATURAMENTO POR UNIDADE', [40, 12, 16, 14, 11, 20, 19, 13, 18, 13], header);
+            const fmts = { 3: '#,##0', 4: '#,##0', 5: '0.00%', 6: 'R$ #,##0.00', 7: 'R$ #,##0.00', 8: '0.00%', 9: 'R$ #,##0.00' };
+            rows.forEach(r => this._styleDataRow(ws.addRow(r), fmts));
+            return;
+        }
+
         const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
         ws['!cols'] = [{ wch: 40 }, { wch: 10 }, { wch: 16 }, { wch: 14 }, { wch: 10 }, { wch: 20 }, { wch: 18 }, { wch: 12 }, { wch: 16 }, { wch: 12 }];
         XLSX.utils.book_append_sheet(wb, ws, 'Eficiência');
@@ -2204,9 +2219,16 @@ const ExcelExport = {
         if (!d.procedimentos.length) return;
         const header = ['#', 'Código', 'Descrição', 'Qtd. Aprovada', 'Valor Aprovado (R$)', 'Valor Unitário (R$)'];
         const rows = d.procedimentos.map((p, i) => [
-            i+1, p.codigo, p.descricao,
+            i + 1, p.codigo, p.descricao,
             p.qtdAprovada, p.valAprovado, p.valUnitario || 0
         ]);
+
+        if (typeof wb.addWorksheet === 'function') {
+            const ws = this._createStyledSheet(wb, d, 'Procedimentos', 'PRODUÇÃO POR PROCEDIMENTO SIGTAP', [26, 15, 50, 15, 19, 17], header);
+            const fmts = { 1: '#,##0', 4: '#,##0', 5: 'R$ #,##0.00', 6: 'R$ #,##0.00' };
+            rows.forEach(r => this._styleDataRow(ws.addRow(r), fmts));
+            return;
+        }
 
         const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
         ws['!cols'] = [{ wch: 5 }, { wch: 14 }, { wch: 50 }, { wch: 14 }, { wch: 18 }, { wch: 16 }];
@@ -2217,9 +2239,16 @@ const ExcelExport = {
         if (!d.cbos || !d.cbos.length) return;
         const header = ['#', 'Código CBO', 'Descrição/Profissão', 'Qtd. Aprovada', 'Valor Aprovado (R$)'];
         const rows = d.cbos.map((c, i) => [
-            i+1, c.codigo, c.descricao,
+            i + 1, c.codigo, c.descricao,
             c.qtdAprovada, c.valAprovado
         ]);
+
+        if (typeof wb.addWorksheet === 'function') {
+            const ws = this._createStyledSheet(wb, d, 'CBO', 'PRODUÇÃO POR OCUPAÇÃO (CBO)', [26, 15, 50, 16, 20], header);
+            const fmts = { 1: '#,##0', 4: '#,##0', 5: 'R$ #,##0.00' };
+            rows.forEach(r => this._styleDataRow(ws.addRow(r), fmts));
+            return;
+        }
 
         const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
         ws['!cols'] = [{ wch: 5 }, { wch: 14 }, { wch: 50 }, { wch: 16 }, { wch: 20 }];
@@ -2228,7 +2257,7 @@ const ExcelExport = {
 
     addGlosas(wb, d) {
         const header = ['Unidade', 'Qtd. Glosada', 'Valor Glosado (R$)', '% da Glosa Total', 'Impacto (%)'];
-        const comGlosa = d.unidades.filter(u => u.valGlosado > 0).sort((a,b) => b.valGlosado - a.valGlosado);
+        const comGlosa = d.unidades.filter(u => u.valGlosado > 0).sort((a, b) => b.valGlosado - a.valGlosado);
         const totalGlos = comGlosa.reduce((s, u) => s + u.valGlosado, 0);
 
         const rows = comGlosa.map(u => [
@@ -2236,6 +2265,13 @@ const ExcelExport = {
             totalGlos > 0 ? u.valGlosado / totalGlos : 0,
             u.valApresentado > 0 ? u.valGlosado / u.valApresentado : 0
         ]);
+
+        if (typeof wb.addWorksheet === 'function') {
+            const ws = this._createStyledSheet(wb, d, 'Glosas', 'ANÁLISE DE GLOSAS POR UNIDADE', [40, 15, 19, 17, 15], header);
+            const fmts = { 2: '#,##0', 3: 'R$ #,##0.00', 4: '0.00%', 5: '0.00%' };
+            rows.forEach(r => this._styleDataRow(ws.addRow(r), fmts));
+            return;
+        }
 
         const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
         ws['!cols'] = [{ wch: 40 }, { wch: 14 }, { wch: 18 }, { wch: 16 }, { wch: 14 }];
@@ -2249,6 +2285,13 @@ const ExcelExport = {
             a.severidade, a.tipo, a.unidade || '—', a.descricao, a.valor || 0
         ]);
 
+        if (typeof wb.addWorksheet === 'function') {
+            const ws = this._createStyledSheet(wb, d, 'Auditoria', 'ALERTAS E AUDITORIA DE PRODUÇÃO', [26, 28, 35, 55, 19], header);
+            const fmts = { 5: 'R$ #,##0.00' };
+            rows.forEach(r => this._styleDataRow(ws.addRow(r), fmts));
+            return;
+        }
+
         const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
         ws['!cols'] = [{ wch: 14 }, { wch: 28 }, { wch: 35 }, { wch: 55 }, { wch: 18 }];
         XLSX.utils.book_append_sheet(wb, ws, 'Auditoria');
@@ -2257,7 +2300,7 @@ const ExcelExport = {
     addRegulacao(wb, d) {
         const header = ['Unidade', 'Produção Esperada', 'Produção Realizada', '% Execução', 'Diferença', 'Status Regulação'];
         const rows = [...d.unidades]
-            .sort((a,b) => b.qtdAprovada - a.qtdAprovada)
+            .sort((a, b) => b.qtdAprovada - a.qtdAprovada)
             .map(u => {
                 const meta = Math.round(u.qtdApresentada * 1.02);
                 const exec = u.qtdAprovada > 0 ? (u.qtdAprovada / meta) : 0;
@@ -2267,6 +2310,14 @@ const ExcelExport = {
                     u.nome, meta, u.qtdAprovada, exec, diff, label
                 ];
             });
+
+        if (typeof wb.addWorksheet === 'function') {
+            const ws = this._createStyledSheet(wb, d, 'Regulação', 'REGULAÇÃO E EXECUÇÃO DE METAS', [40, 18, 18, 14, 14, 18], header);
+            const fmts = { 2: '#,##0', 3: '#,##0', 4: '0.00%', 5: '#,##0' };
+            rows.forEach(r => this._styleDataRow(ws.addRow(r), fmts));
+            return;
+        }
+
         const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
         ws['!cols'] = [{ wch: 40 }, { wch: 18 }, { wch: 18 }, { wch: 14 }, { wch: 14 }, { wch: 18 }];
         XLSX.utils.book_append_sheet(wb, ws, 'Regulação');
@@ -2274,3 +2325,4 @@ const ExcelExport = {
 };
 
 window.PDFExport = PDFExport;
+window.ExcelExport = ExcelExport;

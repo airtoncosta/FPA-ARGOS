@@ -880,14 +880,30 @@
             <p class="mf-audit-footnote">Pente Fino ARGOS emitido em ${escapar(new Date(r.geradoEm).toLocaleString('pt-BR'))} • SHA-256 do arquivo: ${escapar(r.fingerprint)}</p>`;
     }
 
-    function exportarExcel() {
+    async function exportarExcel() {
         if (!ultimoResultado) return;
         const data = aplicarVisivel(ultimoResultado.findings).map(f => Object.fromEntries(Object.entries({ ...f, cns: mascararCns(f.cns) }).map(([k, v]) => [k, typeof v === 'string' && /^[=+@-]/.test(v) ? "'" + v : v])));
+        const ExcelJSClass = (typeof ExcelJS !== 'undefined') ? ExcelJS : ((typeof window !== 'undefined' && window.ExcelJS) ? window.ExcelJS : null);
+        const headerHelper = (typeof ArgosExcelHeader !== 'undefined') ? ArgosExcelHeader : ((typeof window !== 'undefined' && window.ArgosExcelHeader) ? window.ArgosExcelHeader : null);
+        const filename = 'Pente_Fino_BPA_' + Date.now() + '.xlsx';
+
+        if (ExcelJSClass && headerHelper && typeof headerHelper.exportObjectsWorkbook === 'function') {
+            const subtitle = `Arquivo: ${ultimoResultado.arquivo || 'BPA'} | Gerado em: ${new Date().toLocaleString('pt-BR')}`;
+            await headerHelper.exportObjectsWorkbook(ExcelJSClass, {
+                filename,
+                sheets: [
+                    { name: 'Diagnostico_Pente_Fino', reportTitle: 'Diagnóstico Anti-Glosa BPA — Pente Fino', subtitle, rows: data },
+                    { name: 'Bases', reportTitle: 'Bases Consultadas na Auditoria BPA', subtitle, rows: ultimoResultado.sources || [] }
+                ]
+            });
+            return;
+        }
+
         if (typeof window !== 'undefined' && window.XLSX) {
             const wb = window.XLSX.utils.book_new();
             window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.json_to_sheet(data), 'Diagnostico_Pente_Fino');
             window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.json_to_sheet(ultimoResultado.sources), 'Bases');
-            window.XLSX.writeFile(wb, 'Pente_Fino_BPA_' + Date.now() + '.xlsx');
+            window.XLSX.writeFile(wb, filename);
         } else if (typeof window !== 'undefined') {
             const blob = new Blob([JSON.stringify(ultimoResultado, null, 2)], { type: 'application/json' });
             const url = URL.createObjectURL(blob), a = document.createElement('a');

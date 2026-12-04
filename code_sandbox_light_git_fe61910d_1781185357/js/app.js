@@ -647,6 +647,7 @@ function bindNavigation() {
 
 function navigateTo(section) {
     if (!section) return;
+    if (section === 'eficiencia') section = 'unidades';
     // Atualizar nav
     document.querySelectorAll('.nav-item[data-section]').forEach(i => i.classList.remove('active'));
     const navItem = document.querySelector(`.nav-item[data-section="${section}"]`);
@@ -711,7 +712,7 @@ function navigateTo(section) {
     // Re-renderizar gráficos se necessário
     if (APP_STATE.data) {
         const d = getFilteredData();
-        if (section === 'eficiencia') {
+        if (section === 'unidades') {
             setTimeout(() => {
                 ChartModule.renderEficienciaBar(d);
                 ChartModule.renderStatusDist(d);
@@ -1434,7 +1435,6 @@ function renderAll(data) {
     renderDashboardTetoMac(d);
     renderDashboardProducaoAmbulatorial(d);
     renderDashboardFaturamento(d);
-    renderDashboardEficiencia(d);
     renderDashboardUnidades(d);
     renderDashboardProcedimentos(d);
     renderDashboardCbo(d);
@@ -1851,62 +1851,7 @@ function renderDashboardFaturamento(d) {
 }
 
 /* =========================================================
-   DASHBOARD EFICIÊNCIA
-   ========================================================= */
-function renderDashboardEficiencia(d) {
-    const tbody = document.getElementById('tbodyEficiencia');
-    if (!tbody) return;
-
-    const sorted = [...d.unidades].sort((a,b) => b.valAprovado - a.valAprovado);
-
-    tbody.innerHTML = sorted.map((u, i) => {
-        const s = classificarStatus(u.pctAprovacaoVal);
-        const pctQtd = u.pctAprovacaoQtd;
-        const pctVal = u.pctAprovacaoVal;
-
-        const pctBarQtd = `<div class="pct-bar-wrap">
-            <div class="pct-bar"><div class="pct-bar-fill ${s.fillCls}" style="width:${Math.min(pctQtd,100)}%"></div></div>
-            <span class="${pctQtd < 95 ? 'text-red fw-bold' : ''}">${fmt.pct(pctQtd)}</span>
-        </div>`;
-
-        const rankClass = i === 0 ? 'rank-1' : i === 1 ? 'rank-2' : i === 2 ? 'rank-3' : '';
-
-        return `<tr>
-            <td class="text-center" data-label="Ranking"><span class="${rankClass}">${i+1}º</span></td>
-            <td data-label="Unidade"><strong>${u.nome}</strong><br><span class="text-muted" style="font-size:.7rem;">${u.tipo || ''} ${u.cnes ? '· CNES: ' + u.cnes : ''}</span></td>
-            <td class="text-right mono" data-label="Qtd. Apresentada">${fmt.numero(u.qtdApresentada)}</td>
-            <td class="text-right mono" data-label="Qtd. Aprovada">${fmt.numero(u.qtdAprovada)}</td>
-            <td class="text-right" data-label="% Aprovação (Qtd)">${pctBarQtd}</td>
-            <td class="text-right mono" data-label="Valor Apresentado">${fmt.moeda(u.valApresentado)}</td>
-            <td class="text-right mono fw-bold" data-label="Valor Aprovado">${fmt.moeda(u.valAprovado)}</td>
-            <td class="text-right mono ${pctVal < 95 ? 'text-red fw-bold' : pctVal >= 99 ? 'text-green' : ''}" data-label="% Financeiro">${fmt.pct(pctVal)}</td>
-            <td class="text-right mono text-red" data-label="Glosa (R$)">${fmt.moeda(u.valGlosado)}</td>
-            <td class="text-center" data-label="Status"><span class="status-badge-cell ${s.cls}">${s.label}</span></td>
-        </tr>`;
-    }).join('');
-
-    bindSearch('searchEficiencia', 'tableEficiencia');
-    bindEficienciaStatusFilter();
-}
-
-function bindEficienciaStatusFilter() {
-    const sel = document.getElementById('filterEficienciaStatus');
-    if (!sel) return;
-    sel.addEventListener('change', () => {
-        const val = sel.value;
-        const rows = document.querySelectorAll('#tableEficiencia tbody tr');
-        rows.forEach(row => {
-            if (val === 'all') { row.style.display = ''; return; }
-            const badge = row.querySelector('.status-badge-cell');
-            if (!badge) return;
-            const match = badge.textContent.toUpperCase().includes(val.toUpperCase());
-            row.style.display = match ? '' : 'none';
-        });
-    });
-}
-
-/* =========================================================
-   DASHBOARD UNIDADES
+   DASHBOARD UNIDADES (UNIFICADO COM EFICIÊNCIA)
    ========================================================= */
 let UNIDADES_SORT_ORDER = 'valAprovado';
 
@@ -1918,13 +1863,34 @@ window.toggleSortUnidades = function(field) {
     }
 };
 
+function applyUnidadesFilters() {
+    const searchEl = document.getElementById('searchUnidade');
+    const statusEl = document.getElementById('filterEficienciaStatus');
+    const q = (searchEl ? searchEl.value : '').trim().toLowerCase();
+    const statusVal = statusEl ? statusEl.value : 'all';
+
+    document.querySelectorAll('#unidadeCardGrid .unidade-card').forEach(card => {
+        const textMatch = !q || card.textContent.toLowerCase().includes(q);
+        const badge = card.querySelector('.status-badge-cell');
+        const statusMatch = statusVal === 'all' || (badge && badge.textContent.toUpperCase().includes(statusVal.toUpperCase()));
+        card.style.display = (textMatch && statusMatch) ? '' : 'none';
+    });
+
+    document.querySelectorAll('#tableEficiencia tbody tr').forEach(row => {
+        const textMatch = !q || row.textContent.toLowerCase().includes(q);
+        const badge = row.querySelector('.status-badge-cell');
+        const statusMatch = statusVal === 'all' || (badge && badge.textContent.toUpperCase().includes(statusVal.toUpperCase()));
+        row.style.display = (textMatch && statusMatch) ? '' : 'none';
+    });
+}
+
 function renderDashboardUnidades(d) {
     const grid = document.getElementById('unidadeCardGrid');
     if (!grid) return;
 
-    const sorted = [...d.unidades].sort((a,b) => b.valAprovado - a.valAprovado);
+    const sortedCards = [...d.unidades].sort((a,b) => b.valAprovado - a.valAprovado);
 
-    grid.innerHTML = sorted.map(u => {
+    grid.innerHTML = sortedCards.map(u => {
         const s = classificarStatus(u.pctAprovacaoVal);
         const statusCardClass = {
             'EXCELENTE': 'status-excelente-card',
@@ -1943,15 +1909,14 @@ function renderDashboardUnidades(d) {
         </div>`;
     }).join('');
 
-    const tbody = document.getElementById('tbodyUnidadesMenu');
+    const tbody = document.getElementById('tbodyEficiencia');
     if (tbody) {
-        // Atualizar visual do cabeçalho ativo
         const thAprovado = document.getElementById('thUnidadeValAprovado');
         const thPctAprov = document.getElementById('thUnidadePctAprovacao');
         if (thAprovado && thPctAprov) {
             const iconAprovado = thAprovado.querySelector('i');
             const iconPctAprov = thPctAprov.querySelector('i');
-            
+
             if (UNIDADES_SORT_ORDER === 'pctAprovacao') {
                 if (iconPctAprov) iconPctAprov.style.opacity = '1';
                 if (iconAprovado) iconAprovado.style.opacity = '0.3';
@@ -1965,7 +1930,7 @@ function renderDashboardUnidades(d) {
             }
         }
 
-        let sortedTable = [...d.unidades];
+        const sortedTable = [...d.unidades];
         if (UNIDADES_SORT_ORDER === 'pctAprovacao') {
             sortedTable.sort((a, b) => (b.pctAprovacaoVal || 0) - (a.pctAprovacaoVal || 0));
         } else {
@@ -1974,35 +1939,48 @@ function renderDashboardUnidades(d) {
 
         tbody.innerHTML = sortedTable.map((u, i) => {
             const s = classificarStatus(u.pctAprovacaoVal);
-            return `<tr onclick="abrirUnidadeDetalhe('${u.id}')" style="cursor: pointer;">
-                <td class="text-center fw-bold">${i+1}</td>
-                <td><strong>${u.nome}</strong></td>
-                <td class="text-right mono">${fmt.numero(u.qtdAprovada)}</td>
-                <td class="text-right mono fw-bold">${fmt.moeda(u.valAprovado)}</td>
-                <td class="text-right mono ${u.pctAprovacaoVal < 95 ? 'text-red fw-bold' : u.pctAprovacaoVal >= 99 ? 'text-green' : ''}">${fmt.pct(u.pctAprovacaoVal)}</td>
-                <td class="text-center"><span class="status-badge-cell ${s.cls}">${s.label}</span></td>
+            const pctQtd = u.pctAprovacaoQtd;
+            const pctVal = u.pctAprovacaoVal;
+
+            const pctBarQtd = `<div class="pct-bar-wrap">
+                <div class="pct-bar"><div class="pct-bar-fill ${s.fillCls}" style="width:${Math.min(pctQtd,100)}%"></div></div>
+                <span class="${pctQtd < 95 ? 'text-red fw-bold' : ''}">${fmt.pct(pctQtd)}</span>
+            </div>`;
+
+            const rankClass = i === 0 ? 'rank-1' : i === 1 ? 'rank-2' : i === 2 ? 'rank-3' : '';
+
+            return `<tr onclick="abrirUnidadeDetalhe('${u.id}')" style="cursor: pointer;" title="Clique para ver evolução mensal da unidade">
+                <td class="text-center" data-label="Ranking"><span class="${rankClass}">${i+1}º</span></td>
+                <td data-label="Unidade"><strong>${u.nome}</strong><br><span class="text-muted" style="font-size:.7rem;">${u.tipo || ''} ${u.cnes ? '· CNES: ' + u.cnes : ''}</span></td>
+                <td class="text-right mono" data-label="Qtd. Apresentada">${fmt.numero(u.qtdApresentada)}</td>
+                <td class="text-right mono" data-label="Qtd. Aprovada">${fmt.numero(u.qtdAprovada)}</td>
+                <td class="text-right" data-label="% Aprovação (Qtd)">${pctBarQtd}</td>
+                <td class="text-right mono" data-label="Valor Apresentado">${fmt.moeda(u.valApresentado)}</td>
+                <td class="text-right mono fw-bold" data-label="Valor Aprovado">${fmt.moeda(u.valAprovado)}</td>
+                <td class="text-right mono ${pctVal < 95 ? 'text-red fw-bold' : pctVal >= 99 ? 'text-green' : ''}" data-label="% Financeiro">${fmt.pct(pctVal)}</td>
+                <td class="text-right mono text-red" data-label="Glosa (R$)">${fmt.moeda(u.valGlosado)}</td>
+                <td class="text-center" data-label="Status"><span class="status-badge-cell ${s.cls}">${s.label}</span></td>
             </tr>`;
         }).join('');
     }
 
-    // Busca nas unidades
     const search = document.getElementById('searchUnidade');
     if (search) {
-        // Clone node para limpar listeners anteriores
+        const currentValue = search.value;
         const newSearch = search.cloneNode(true);
+        newSearch.value = currentValue;
         search.parentNode.replaceChild(newSearch, search);
 
-        const debouncedUnidadeSearch = (typeof debounce === 'function' ? debounce : (fn) => fn)(() => {
-            const q = newSearch.value.toLowerCase();
-            document.querySelectorAll('.unidade-card').forEach(card => {
-                card.style.display = card.textContent.toLowerCase().includes(q) ? '' : 'none';
-            });
-            document.querySelectorAll('#tbodyUnidadesMenu tr').forEach(row => {
-                row.style.display = row.textContent.toLowerCase().includes(q) ? '' : 'none';
-            });
-        }, 250);
+        const debouncedUnidadeSearch = (typeof debounce === 'function' ? debounce : (fn) => fn)(applyUnidadesFilters, 250);
         newSearch.addEventListener('input', debouncedUnidadeSearch);
     }
+
+    const statusSel = document.getElementById('filterEficienciaStatus');
+    if (statusSel) {
+        statusSel.onchange = applyUnidadesFilters;
+    }
+
+    applyUnidadesFilters();
 }
 
 function abrirUnidadeDetalhe(unidadeId) {
@@ -4072,10 +4050,6 @@ function bindReports() {
 
     document.getElementById('btnExportUnidadesPDF')?.addEventListener('click', () => {
         PDFExport.exportUnidadesPDF();
-    });
-
-    document.getElementById('btnExportEficienciaPDF')?.addEventListener('click', () => {
-        PDFExport.exportEficienciaPDF();
     });
 
     document.getElementById('btnExportTetoMacPDF')?.addEventListener('click', () => {

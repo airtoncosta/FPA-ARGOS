@@ -1607,8 +1607,11 @@
     }
 
     function registerExcelLogo(wb) {
+        if (root.ArgosExcelHeader && typeof root.ArgosExcelHeader.registerLogo === 'function') {
+            return root.ArgosExcelHeader.registerLogo(wb);
+        }
         try {
-            const customLogo = (typeof root.localStorage !== 'undefined' && root.localStorage.getItem('argos_custom_logo')) || root.SCAAR_LOGO_BASE64 || null;
+            const customLogo = root.NOVA_BACABAL_LOGO_BASE64 || (typeof root.localStorage !== 'undefined' && root.localStorage.getItem('argos_custom_logo')) || root.SCAAR_LOGO_BASE64 || null;
             if (!customLogo || typeof wb.addImage !== 'function') return null;
             const match = String(customLogo).match(/^data:image\/(png|jpeg|jpg);base64,(.+)$/i);
             if (!match) return null;
@@ -1620,53 +1623,61 @@
     }
 
     function applyExcelInstitutionalHeader(ws, logoId, dataRef, sheetTitle, filterLine, colCount) {
-        const colsTotal = Math.max(2, colCount || 2);
         const mun = dataRef.municipio || 'Municipio';
         const uf = dataRef.uf || '';
         const cmp = dataRef.competencia || 'Consolidado';
         const nowStr = new Date().toLocaleString('pt-BR');
+        const subtitle = `Município: ${mun}${uf ? ` - ${uf}` : ''} | Competência(s): ${cmp} | Gerado em: ${nowStr}${filterLine ? ` | ${filterLine}` : ''}`;
 
-        const r1 = ws.addRow(['ARGOS — RELATÓRIO COMPARATIVO GERENCIAL | SECRETARIA MUNICIPAL DE SAÚDE']);
-        const r2 = ws.addRow([`Município: ${mun}${uf ? ` - ${uf}` : ''} | Competência(s): ${cmp} | Gerado em: ${nowStr}`]);
-        const r3 = ws.addRow([`${sheetTitle}${filterLine ? ` | ${filterLine}` : ''}`]);
-        ws.addRow([]);
-
-        r1.height = 28;
-        r2.height = 20;
-        r3.height = 18;
-
-        const startCol = logoId ? 2 : 1;
-        if (colsTotal >= startCol) {
-            try {
-                ws.mergeCells(1, startCol, 1, colsTotal);
-                ws.mergeCells(2, startCol, 2, colsTotal);
-                ws.mergeCells(3, startCol, 3, colsTotal);
-            } catch (e) {}
+        if (root.ArgosExcelHeader && typeof root.ArgosExcelHeader.applyHeader === 'function') {
+            return root.ArgosExcelHeader.applyHeader(ws, logoId, {
+                colCount: colCount || 2,
+                reportTitle: sheetTitle,
+                subtitle
+            });
         }
 
-        const c1 = typeof ws.getCell === 'function' ? ws.getCell(1, startCol) : null;
-        const c2 = typeof ws.getCell === 'function' ? ws.getCell(2, startCol) : null;
-        const c3 = typeof ws.getCell === 'function' ? ws.getCell(3, startCol) : null;
-        if (c1) {
-            c1.font = { bold: true, size: 13, color: { argb: 'FFFFFFFF' } };
-            c1.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0A4B8C' } };
-            c1.alignment = { vertical: 'middle', horizontal: 'left' };
+        const colsTotal = Math.max(7, colCount || 2);
+        const lines = [
+            'PREFEITURA MUNICIPAL DE BACABAL-MA',
+            'SECRETARIA MUNICIPAL DE SAÚDE',
+            'SUPERINTENDÊNCIA DE CONTROLE, AVALIAÇÃO, AUDITORIA E REGULAÇÃO - SCAAR',
+            'CNPJ 07.186.334/0001-40'
+        ];
+        lines.forEach((txt, idx) => {
+            const rowNum = idx + 1;
+            const row = ws.getRow(rowNum);
+            row.height = idx < 2 ? 19 : 17;
+            try { ws.mergeCells(rowNum, 2, rowNum, colsTotal); } catch (e) {}
+            const c = typeof ws.getCell === 'function' ? ws.getCell(rowNum, 2) : null;
+            if (c) {
+                c.value = txt;
+                c.font = { name: 'Calibri', bold: idx < 2, size: idx < 2 ? 12 : 10.5, color: { argb: 'FF0B4F8A' } };
+                c.alignment = { vertical: 'middle', horizontal: 'center' };
+            }
+        });
+        const r5 = ws.getRow(5);
+        r5.height = 20;
+        try { ws.mergeCells(5, 1, 5, colsTotal); } catch (e) {}
+        const c5 = typeof ws.getCell === 'function' ? ws.getCell(5, 1) : null;
+        if (c5) {
+            c5.value = `${sheetTitle} | ${subtitle}`;
+            c5.font = { name: 'Calibri', bold: true, size: 9.5, color: { argb: 'FF1E3A8A' } };
+            c5.alignment = { vertical: 'middle', horizontal: 'center' };
         }
-        if (c2) {
-            c2.font = { bold: true, size: 10, color: { argb: 'FF1E3A8A' } };
-            c2.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFF6FF' } };
-            c2.alignment = { vertical: 'middle', horizontal: 'left' };
+        ws.getRow(6).height = 8;
+        if (logoId !== null && logoId !== undefined && typeof ws.addImage === 'function') {
+            try { ws.addImage(logoId, { tl: { col: 0.12, row: 0.45 }, ext: { width: 168, height: 58 } }); } catch (e) {}
         }
-        if (c3) {
-            c3.font = { italic: true, size: 9, color: { argb: 'FF334155' } };
-            c3.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
-            c3.alignment = { vertical: 'middle', horizontal: 'left' };
-        }
+        return { headerRowCount: 6, tableStartRow: 7, lastCol: colsTotal, logoId };
+    }
 
-        if (logoId && typeof ws.addImage === 'function') {
-            try {
-                ws.addImage(logoId, { tl: { col: 0.15, row: 0.15 }, ext: { width: 54, height: 50 } });
-            } catch (e) {}
+    function ensureCompLogoColWidth(ws) {
+        if (root.ArgosExcelHeader && typeof root.ArgosExcelHeader.ensureLogoColumnWidth === 'function') {
+            root.ArgosExcelHeader.ensureLogoColumnWidth(ws);
+        } else if (ws && typeof ws.getColumn === 'function') {
+            const colA = ws.getColumn(1);
+            if (colA && (Number(colA.width) || 0) < 26) colA.width = 26;
         }
     }
 
@@ -1693,8 +1704,9 @@
         const dimLabels = { unidade: 'Por Unidade', subgrupo: 'Por Subgrupo SIGTAP', procedimento: 'Por Procedimento', cbo: 'Por CBO' };
         const filterSummary = `Visão: ${dimLabels[view.dimension]} | Agrupamento: ${granLabels[state.temporalGranularity]}`;
 
-        const ws1 = wb.addWorksheet('Resumo_Executivo', { views: [{ state: 'frozen', ySplit: 5 }] });
-        applyExcelInstitutionalHeader(ws1, logoId, dataRef, 'Resumo Executivo e Destaques', filterSummary, 2);
+        const ws1 = wb.addWorksheet('Resumo_Executivo');
+        const h1Info = applyExcelInstitutionalHeader(ws1, logoId, dataRef, 'Resumo Executivo e Destaques', filterSummary, 2);
+        ws1.views = [{ state: 'frozen', ySplit: h1Info.tableStartRow }];
         styleExcelHeaderRow(ws1.addRow(['Indicador Gerencial', 'Valor / Descrição']));
         const resumoRows = [
             ['Município / UF', `${dataRef.municipio || '—'} - ${dataRef.uf || ''}`],
@@ -1717,11 +1729,15 @@
             if (idx === 9) r.eachCell((cell, col) => { if (col === 2) cell.numFmt = '0.00%'; });
         });
         ws1.columns = [{ width: 34 }, { width: 58 }];
+        ensureCompLogoColWidth(ws1);
 
         const periods = view.periods || [];
         const totalColsActive = 1 + periods.length * 2 + 4 + 3;
-        const wsActive = wb.addWorksheet('Variacao_Temporal_Ativa', { views: [{ state: 'frozen', xSplit: 1, ySplit: 6 }] });
-        applyExcelInstitutionalHeader(wsActive, logoId, dataRef, `Variação Temporal — ${dimLabels[view.dimension]}`, filterSummary, totalColsActive);
+        const wsActive = wb.addWorksheet('Variacao_Temporal_Ativa');
+        const hActInfo = applyExcelInstitutionalHeader(wsActive, logoId, dataRef, `Variação Temporal — ${dimLabels[view.dimension]}`, filterSummary, totalColsActive);
+        const rAct1 = hActInfo.tableStartRow;
+        const rAct2 = rAct1 + 1;
+        wsActive.views = [{ state: 'frozen', xSplit: 1, ySplit: rAct2 }];
 
         const h1 = ['Descrição'];
         const h2 = [''];
@@ -1736,14 +1752,14 @@
         styleExcelHeaderRow(rH1, 'FF1E3A8A', 'FFFFFFFF');
         styleExcelHeaderRow(rH2, 'FFDBEAFE', 'FF1E3A8A');
         try {
-            wsActive.mergeCells(5, 1, 6, 1);
+            wsActive.mergeCells(rAct1, 1, rAct2, 1);
             let colCursor = 2;
             for (let i = 0; i < periods.length + 2; i++) {
-                wsActive.mergeCells(5, colCursor, 5, colCursor + 1);
+                wsActive.mergeCells(rAct1, colCursor, rAct1, colCursor + 1);
                 colCursor += 2;
             }
             for (let j = 0; j < 4; j++) {
-                wsActive.mergeCells(5, colCursor + j, 6, colCursor + j);
+                wsActive.mergeCells(rAct1, colCursor + j, rAct2, colCursor + j);
             }
         } catch (e) {}
 
@@ -1780,9 +1796,11 @@
             appendTempRow(label, r.cells, r.totalQtd, r.totalValor, r.mediaQtd, r.mediaValor, r.pctParticipacao, r.deltaValorAbs, r.deltaValorPct, r.deltaQtdAbs, false);
         });
         wsActive.columns = [{ width: 38 }, ...Array.from({ length: totalColsActive - 1 }, (_, i) => ({ width: i % 2 === 0 ? 14 : 18 }))];
+        ensureCompLogoColWidth(wsActive);
 
-        const ws2 = wb.addWorksheet('Comparativo_Unidades', { views: [{ state: 'frozen', ySplit: 5 }] });
-        applyExcelInstitutionalHeader(ws2, logoId, dataRef, 'Consolidado Comparativo por Unidade', filterSummary, 12);
+        const ws2 = wb.addWorksheet('Comparativo_Unidades');
+        const h2Info = applyExcelInstitutionalHeader(ws2, logoId, dataRef, 'Consolidado Comparativo por Unidade', filterSummary, 12);
+        ws2.views = [{ state: 'frozen', ySplit: h2Info.tableStartRow }];
         styleExcelHeaderRow(ws2.addRow([
             'Rank', 'CNES', 'Unidade de Saúde', 'Qtd. Apresentada', 'Qtd. Aprovada',
             'Qtd. Glosada', 'Valor Apresentado (R$)', 'Valor Aprovado (R$)', 'Valor Glosado (R$)',
@@ -1804,11 +1822,13 @@
             { width: 14 }, { width: 20 }, { width: 20 }, { width: 18 },
             { width: 14 }, { width: 14 }, { width: 18 }
         ];
+        ensureCompLogoColWidth(ws2);
 
         const mat = snapshot.matriz || { columns: [], rows: [] };
         const cols = mat.columns || [];
-        const ws3 = wb.addWorksheet('Matriz_Unidade_Subgrupo', { views: [{ state: 'frozen', xSplit: 1, ySplit: 5 }] });
-        applyExcelInstitutionalHeader(ws3, logoId, dataRef, 'Matriz Unidade × Subgrupo SIGTAP (Completa)', filterSummary, cols.length + 2);
+        const ws3 = wb.addWorksheet('Matriz_Unidade_Subgrupo');
+        const h3Info = applyExcelInstitutionalHeader(ws3, logoId, dataRef, 'Matriz Unidade × Subgrupo SIGTAP (Completa)', filterSummary, cols.length + 2);
+        ws3.views = [{ state: 'frozen', xSplit: 1, ySplit: h3Info.tableStartRow }];
         styleExcelHeaderRow(ws3.addRow([
             'Unidade de Saúde',
             ...cols.map(c => `${c.codigo} - ${c.nome}`),
@@ -1822,9 +1842,11 @@
             }
         });
         ws3.columns = [{ width: 36 }, ...cols.map(() => ({ width: 22 })), { width: 18 }];
+        ensureCompLogoColWidth(ws3);
 
-        const ws4 = wb.addWorksheet('Comparativo_Temporal', { views: [{ state: 'frozen', ySplit: 5 }] });
-        applyExcelInstitutionalHeader(ws4, logoId, dataRef, 'Comparativo Temporal Consolidado (Unidades e Subgrupos)', filterSummary, 7);
+        const ws4 = wb.addWorksheet('Comparativo_Temporal');
+        const h4Info = applyExcelInstitutionalHeader(ws4, logoId, dataRef, 'Comparativo Temporal Consolidado (Unidades e Subgrupos)', filterSummary, 7);
+        ws4.views = [{ state: 'frozen', ySplit: h4Info.tableStartRow }];
         const temp = snapshot.temporal || {};
         const cBase = temp.compBase || 'Base (A)';
         const cComp = temp.compComparada || 'Comparada (B)';
@@ -1844,6 +1866,7 @@
             });
         });
         ws4.columns = [{ width: 12 }, { width: 14 }, { width: 38 }, { width: 18 }, { width: 18 }, { width: 18 }, { width: 14 }];
+        ensureCompLogoColWidth(ws4);
 
         const buffer = await wb.xlsx.writeBuffer();
         const blob = new root.Blob([buffer], {
