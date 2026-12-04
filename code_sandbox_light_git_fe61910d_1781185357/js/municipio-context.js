@@ -139,36 +139,34 @@ const MunicipioContext = {
             const uf = primeiroDataset.uf || '';
             this.setAtivo(municipioId, nome, uf);
 
-            // 5. Carregar logomarca do município
+            // 5. Carregar logomarca EXCLUSIVA do município selecionado
             try {
                 let logo = await SupabaseService.loadLogoPorMunicipio(municipioId);
-                let base64Logo = logo && logo.logo_base64;
+                let base64Logo = (logo && SupabaseService.isValidLogoDataUrl(logo.logo_base64))
+                    ? logo.logo_base64
+                    : null;
 
-                // Fallback inteligente: buscar logo global da nuvem, do histórico ou do localStorage
-                if (!base64Logo) {
-                    base64Logo = await SupabaseService.loadLogo();
-                }
-                if (!base64Logo) {
-                    const cloudHist = await SupabaseService.loadLogoHistory();
-                    if (cloudHist && Array.isArray(cloudHist) && cloudHist.length > 0) {
-                        base64Logo = cloudHist[0];
+                // Se houver registro legado com mesmo nome/UF (ex.: acentuação diferente), apenas consultar sem copiar de outros municípios
+                if (!base64Logo && typeof SupabaseService.listarMunicipios === 'function') {
+                    const todosMuns = await SupabaseService.listarMunicipios();
+                    const normAtual = SupabaseService.normalizeMunicipio(nome);
+                    const ufAtual = String(uf || '').trim().toUpperCase();
+                    const duplicados = (todosMuns || []).filter(m =>
+                        m.id !== municipioId &&
+                        SupabaseService.normalizeMunicipio(m.nome) === normAtual &&
+                        (!ufAtual || String(m.uf || '').trim().toUpperCase() === ufAtual)
+                    );
+                    for (const dup of duplicados) {
+                        const dupLogo = await SupabaseService.loadLogoPorMunicipio(dup.id);
+                        if (dupLogo && SupabaseService.isValidLogoDataUrl(dupLogo.logo_base64)) {
+                            base64Logo = dupLogo.logo_base64;
+                            break;
+                        }
                     }
-                }
-                if (!base64Logo && window.AppDB) {
-                    const localHist = await AppDB.getItem('logos_history');
-                    if (localHist && Array.isArray(localHist) && localHist.length > 0) {
-                        base64Logo = localHist[0];
-                    }
-                }
-                if (!base64Logo) {
-                    base64Logo = localStorage.getItem('argos_custom_logo');
                 }
 
                 if (base64Logo) {
                     localStorage.setItem('argos_custom_logo', base64Logo);
-                    if (SupabaseConfig.isConnected()) {
-                        SupabaseService.saveLogoPorMunicipio(municipioId, base64Logo).catch(() => {});
-                    }
                 } else {
                     localStorage.removeItem('argos_custom_logo');
                 }
@@ -177,18 +175,17 @@ const MunicipioContext = {
                 console.error('Erro ao carregar logo do município:', logoErr);
             }
 
-            // 6. Carregar histórico global de logos (para o usuário poder reaproveitar em qualquer município)
+            // 6. Carregar histórico global de logos (somente imagens válidas, sem sobrescrever a logo ativa do município)
             try {
                 const cloudHistory = await SupabaseService.loadLogoHistory();
                 let localHistory = (await AppDB.getItem('logos_history')) || [];
-                let merged = [...new Set([...(cloudHistory || []), ...localHistory])];
+                let merged = [...new Set([...(cloudHistory || []), ...localHistory])]
+                    .filter(item => SupabaseService.isValidLogoDataUrl(item));
                 const activeLogo = localStorage.getItem('argos_custom_logo');
-                if (activeLogo && !merged.includes(activeLogo)) {
+                if (activeLogo && SupabaseService.isValidLogoDataUrl(activeLogo) && !merged.includes(activeLogo)) {
                     merged.unshift(activeLogo);
                 }
-                if (merged.length > 0) {
-                    await AppDB.setItem('logos_history', merged);
-                }
+                await AppDB.setItem('logos_history', merged.slice(0, 10));
                 if (typeof renderLogoHistory === 'function') renderLogoHistory();
             } catch (histErr) {
                 console.error('Erro ao carregar histórico global de logos:', histErr);
@@ -437,18 +434,8 @@ const MunicipioContext = {
         selectUf.innerHTML = '<option value="">Selecione a UF</option>' +
             ufs.map(uf => `<option value="${uf}">${uf}</option>`).join('');
 
-        // Pré-selecionar UF do município ativo
-        const ativo = this.getAtivo();
-        if (ativo && ativo.uf) {
-            selectUf.value = ativo.uf;
-            this._popularMunicipiosLogoSelect(ativo.uf);
-            if (ativo.nome) {
-                setTimeout(() => {
-                    selectMunicipio.value = ativo.nome;
-                    if (btnConfirmar) btnConfirmar.disabled = false;
-                }, 50);
-            }
-        }
+        // Pré-selecionar UF e município do contexto ativo (tolerante a acentuação/caixa)
+        this.syncLogoMunicipioModal();
 
         // Cascata UF → Município
         selectUf.addEventListener('change', () => {
@@ -498,6 +485,39 @@ const MunicipioContext = {
                 if (e.target === modalOverlay) hideModal('modalSelecionarMunicipioLogo');
             });
         }
+    },
+
+    /**
+     * Sincroniza o modal de logomarca com o município ativo no momento
+     */
+    syncLogoMunicipioModal() {
+        const selectUf = document.getElementById('logoSelectUf');
+        const selectMunicipio = document.getElementById('logoSelectMunicipio');
+        const btnConfirmar = document.getElementById('btnConfirmarMunicipioLogo');
+        if (!selectUf || !selectMunicipio) return;
+
+        const ativo = this.getAtivo();
+        if (ativo && ativo.uf) {
+            selectUf.value = String(ativo.uf).trim().toUpperCase();
+            this._popularMunicipiosLogoSelect(selectUf.value);
+            if (ativo.nome) {
+                const normAtivo = typeof SupabaseService !== 'undefined'
+                    ? SupabaseService.normalizeMunicipio(ativo.nome)
+                    : String(ativo.nome).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
+                const matchedOpt = Array.from(selectMunicipio.options).find(opt => {
+                    const normOpt = typeof SupabaseService !== 'undefined'
+                        ? SupabaseService.normalizeMunicipio(opt.value)
+                        : String(opt.value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
+                    return normOpt === normAtivo;
+                });
+                if (matchedOpt) {
+                    selectMunicipio.value = matchedOpt.value;
+                    if (btnConfirmar) btnConfirmar.disabled = false;
+                    return;
+                }
+            }
+        }
+        if (btnConfirmar) btnConfirmar.disabled = !selectMunicipio.value;
     },
 
     /**

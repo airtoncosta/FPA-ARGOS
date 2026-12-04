@@ -215,22 +215,30 @@ const SupabaseService = {
         }
     },
 
+    isValidLogoDataUrl(str) {
+        return typeof str === 'string' && /^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);base64,/i.test(str.trim());
+    },
+
     async saveLogo(base64Image) {
+        if (!this.isValidLogoDataUrl(base64Image)) throw new Error('Formato de imagem inválido para logomarca.');
         return await this.saveConfig('logo_pdf', base64Image);
     },
 
     async loadLogo() {
-        return await this.loadConfig('logo_pdf');
+        const val = await this.loadConfig('logo_pdf');
+        return this.isValidLogoDataUrl(val) ? val : null;
     },
 
     async saveLogoHistory(historyArray) {
-        return await this.saveConfig('logo_history_array', JSON.stringify(historyArray));
+        const clean = Array.isArray(historyArray) ? historyArray.filter(item => this.isValidLogoDataUrl(item)) : [];
+        return await this.saveConfig('logo_history_array', JSON.stringify(clean));
     },
 
     async loadLogoHistory() {
         try {
             const val = await this.loadConfig('logo_history_array');
-            return val ? JSON.parse(val) : null;
+            const parsed = val ? JSON.parse(val) : null;
+            return Array.isArray(parsed) ? parsed.filter(item => this.isValidLogoDataUrl(item)) : null;
         } catch (e) { return null; }
     },
 
@@ -385,7 +393,13 @@ const SupabaseService = {
     },
 
     async loadLogoPorMunicipio(municipioId) {
-        try { return await this._rpc('fn_carregar_logo_municipio', { p_municipio_id: municipioId }); } catch (e) { return null; }
+        try {
+            const res = await this._rpc('fn_carregar_logo_municipio', { p_municipio_id: municipioId });
+            if (res && res.logo_base64 && !this.isValidLogoDataUrl(res.logo_base64)) {
+                return null;
+            }
+            return res;
+        } catch (e) { return null; }
     },
 
     async loadLogoHistoryPorMunicipio(municipioId) {

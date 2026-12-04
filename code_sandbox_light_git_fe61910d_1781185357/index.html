@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ARGOS - Monitoramento Inteligente. Gestão Eficiente</title>
     <link rel="icon" type="image/png" href="img/favicon.png">
-    <link rel="stylesheet" href="css/style.css?v=20261204c">
+    <link rel="stylesheet" href="css/style.css?v=20261204e">
     <link rel="stylesheet" href="css/fns-module.css">
     <link rel="stylesheet" href="css/boletim-executivo.css">
     <link rel="stylesheet" href="css/cnes-module.css?v=20260918_escopo_efetivos">
@@ -352,7 +352,7 @@
             </li>
             <li class="nav-item" data-section="arquivos"
                 style="border-top: 1px solid rgba(255,255,255,0.15); margin-top: 0.5714rem; padding-top: 1rem;">
-                <i class="fas fa-folder-open"></i><span>Arquivos Importados</span>
+                <i class="fas fa-map-marked-alt"></i><span>Municípios Ativos</span>
             </li>
             <div id="navMenuAdmin" style="display: none;">
                 <li class="nav-header"
@@ -2013,11 +2013,11 @@
             <div class="arquivos-command-header">
                 <div class="arquivos-header-brand">
                     <div class="arquivos-header-icon">
-                        <i class="fas fa-folder-open"></i>
+                        <i class="fas fa-map-marked-alt"></i>
                     </div>
                     <div class="arquivos-header-titles">
                         <div class="arquivos-header-title-row">
-                            <h2>Central de Arquivos Importados</h2>
+                            <h2>Painel de Municípios & Bases</h2>
                             <span class="municipio-badge-ativo" id="badgeMunicipioAtivo">
                                 📍 Sem município selecionado
                             </span>
@@ -2083,9 +2083,17 @@
                                 <h3><i class="fas fa-history"></i> Histórico de Arquivos SIA/SUS</h3>
                                 <span id="arquivosCountSubtitle">Arquivos de faturamento carregados no contexto atual</span>
                             </div>
-                            <div class="arquivos-table-search">
-                                <i class="fas fa-search"></i>
-                                <input type="text" id="filtroHistoricoArquivos" placeholder="Filtrar arquivo ou mês..." autocomplete="off">
+                            <div class="arquivos-table-tools">
+                                <div class="arquivos-table-search">
+                                    <i class="fas fa-search"></i>
+                                    <input type="text" id="filtroHistoricoArquivos" placeholder="Filtrar arquivo ou mês..." autocomplete="off">
+                                </div>
+                                <button type="button" class="btn-arquivos-tool" id="btnBaixarTodosArquivos" title="Baixar todos os arquivos TXT deste município">
+                                    <i class="fas fa-download"></i> Baixar Todos
+                                </button>
+                                <button type="button" class="btn-arquivos-tool btn-arquivos-tool-excel" id="btnExportarInventarioArquivos" title="Exportar inventário consolidado em Excel (.xlsx)">
+                                    <i class="fas fa-file-excel"></i> Inventário
+                                </button>
                             </div>
                         </div>
                         <div class="arquivos-table-scroll">
@@ -2152,9 +2160,20 @@
                                 </div>
                                 <img id="logoPreviewImage" class="logo-preview-img hidden" alt="Preview Logo">
                             </div>
+                            <!-- Mini-simulação no cabeçalho do PDF -->
+                            <div class="logo-pdf-sim" id="logoPdfSim" title="Prévia de como a logomarca aparece no cabeçalho dos relatórios PDF">
+                                <div class="logo-pdf-sim-badge">
+                                    <img id="logoPdfSimImg" class="hidden" alt="">
+                                    <span id="logoPdfSimFallback"><i class="fas fa-hospital-alt"></i></span>
+                                </div>
+                                <div class="logo-pdf-sim-text">
+                                    <strong id="logoPdfSimTitle">PREFEITURA MUNICIPAL</strong>
+                                    <span>Prévia do cabeçalho PDF • ARGOS</span>
+                                </div>
+                            </div>
                             <!-- LOGO HISTORY -->
                             <div class="logo-history-container" id="logoHistoryContainer">
-                                <div class="logo-history-title">Histórico Recente</div>
+                                <div class="logo-history-title" id="logoHistoryTitle">Histórico do Município</div>
                                 <div class="logo-history-list" id="logoHistoryList"></div>
                             </div>
                         </div>
@@ -3302,11 +3321,11 @@
                     </div>
                     <div class="dropzone" id="dropzone" onclick="var fi=document.getElementById('fileInput'); fi.value=''; fi.click()">
                         <i class="fas fa-cloud-upload-alt"></i>
-                        <p>Arraste o arquivo TXT da Síntese SIA/SUS aqui</p>
-                        <p class="drop-sub">ou clique para selecionar</p>
-                        <input type="file" id="fileInput" accept=".txt,.csv" style="display:none" onclick="event.stopPropagation()">
+                        <p>Arraste um ou vários arquivos TXT/ABR da Síntese SIA/SUS aqui</p>
+                        <p class="drop-sub">Importação individual ou em lote (várias competências de uma vez)</p>
+                        <input type="file" id="fileInput" accept=".txt,.csv,.abr,.jan,.fev,.mar,.mai,.jun,.jul,.ago,.set,.out,.nov,.dez,text/plain" multiple style="display:none" onclick="event.stopPropagation()">
                         <button type="button" class="btn-secondary" onclick="event.stopPropagation(); var fi=document.getElementById('fileInput'); fi.value=''; fi.click()">
-                            <i class="fas fa-folder-open"></i> Selecionar Arquivo
+                            <i class="fas fa-folder-open"></i> Selecionar Arquivo(s)
                         </button>
                     </div>
                     <div id="importPreview" class="import-preview hidden"></div>
@@ -3711,7 +3730,7 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="js/crypto-utils.js"></script>
     <script src="js/supabase-config.js"></script>
-    <script src="js/supabase-service.js"></script>
+    <script src="js/supabase-service.js?v=20261204d"></script>
 
     <!-- Dicionários de Dados -->
     <script src="js/data.js"></script>
@@ -3724,17 +3743,17 @@
     <script src="js/municipios-br.js"></script>
 
     <!-- Parsers e Motores Auxiliares -->
-    <script src="js/parser.js?v=20261204b"></script>
+    <script src="js/parser.js?v=20261204d"></script>
     <script src="js/charts.js?v=20261204b"></script>
     <script src="js/export-descricao-pdf.js"></script>
     <script src="js/export.js?v=20261203a"></script>
 
     <!-- Módulos de Interface (Telas) -->
     <script src="js/login-transition.js?v=20261201f"></script>
-    <script src="js/login.js?v=20261204a"></script>
+    <script src="js/login.js?v=20261204d"></script>
     <script src="js/account.js?v=20261204a"></script>
     <script src="js/users.js?v=20261204a"></script>
-    <script src="js/municipio-context.js?v=20261204a"></script>
+    <script src="js/municipio-context.js?v=20261204d"></script>
     <script src="js/bpa-module.js?v=20261204a"></script>
     <script src="js/bpa-editor-core.js?v=20261203g"></script>
     <script src="js/bpa-editor-module.js?v=20261203g"></script>
@@ -3760,7 +3779,7 @@
     <script src="js/glosas-module.js?v=20261204b"></script>
 
     <!-- Script Principal da Aplicação -->
-    <script src="js/app.js?v=20261204c"></script>
+    <script src="js/app.js?v=20261204e"></script>
 
     <!-- Script para Comportamento Mobile Premium -->
     <script>

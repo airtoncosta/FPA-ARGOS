@@ -384,21 +384,20 @@ function bindLimparDados() {
 async function renderLogoHistory() {
     const list = document.getElementById('logoHistoryList');
     const container = document.getElementById('logoHistoryContainer');
+    const titleEl = document.getElementById('logoHistoryTitle');
     if (!list || !container) return;
 
     try {
         // Verifica perfil do usuário logado
         const userStr = sessionStorage.getItem('argos_user') || localStorage.getItem('argos_user');
         let isGerenteRestrito = false;
-        let vinculado = null;
         if (userStr) {
-            try { 
+            try {
                 const currentUser = JSON.parse(userStr);
                 if (currentUser.role === 'GERENTE' && !currentUser.acesso_multi_municipio && currentUser.municipio_vinculado) {
                     isGerenteRestrito = true;
-                    vinculado = currentUser.municipio_vinculado;
                 }
-            } catch(e){}
+            } catch (e) {}
         }
 
         if (isGerenteRestrito) {
@@ -406,19 +405,61 @@ async function renderLogoHistory() {
             return;
         }
 
-        let history = await AppDB.getItem('logos_history') || [];
+        const isImgUrl = (s) => typeof s === 'string' && /^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);base64,/i.test(s.trim());
+        const ativo = window.MunicipioContext ? MunicipioContext.getAtivo() : null;
+        const activeLogo = localStorage.getItem('argos_custom_logo');
+        if (titleEl) {
+            titleEl.textContent = (ativo && ativo.nome) ? `Histórico — ${ativo.nome}` : 'Histórico do Município';
+        }
 
-        if (!history || history.length === 0) {
+        // Buscar histórico específico do município na nuvem (deduplicado)
+        let entries = [];
+        let fromCloudMunicipio = false;
+        if (SupabaseConfig.isConnected() && ativo && ativo.id && ativo.id !== 'local') {
+            try {
+                const cloudRows = await SupabaseService.loadLogoHistoryPorMunicipio(ativo.id);
+                if (Array.isArray(cloudRows) && cloudRows.length > 0) {
+                    const seen = new Set();
+                    for (const row of cloudRows) {
+                        if (row && isImgUrl(row.logo_base64) && !seen.has(row.logo_base64)) {
+                            seen.add(row.logo_base64);
+                            entries.push({ id: row.id || null, base64: row.logo_base64, source: 'cloud_mun' });
+                        }
+                    }
+                    fromCloudMunicipio = entries.length > 0;
+                }
+            } catch (e) {}
+        }
+
+        // Fallback para histórico local caso não haja histórico próprio na nuvem ainda
+        if (!fromCloudMunicipio) {
+            const localHist = (await AppDB.getItem('logos_history') || []).filter(isImgUrl);
+            const seen = new Set();
+            if (isImgUrl(activeLogo)) {
+                seen.add(activeLogo);
+                entries.push({ id: null, base64: activeLogo, source: 'local' });
+            }
+            for (const b64 of localHist) {
+                if (!seen.has(b64)) {
+                    seen.add(b64);
+                    entries.push({ id: null, base64: b64, source: 'local' });
+                }
+            }
+        } else if (isImgUrl(activeLogo) && !entries.some(e => e.base64 === activeLogo)) {
+            entries.unshift({ id: null, base64: activeLogo, source: 'cloud_mun' });
+        }
+
+        entries = entries.slice(0, 8);
+        if (entries.length === 0) {
             container.style.display = 'none';
             return;
         }
 
         container.style.display = 'block';
         list.innerHTML = '';
-        
-        const activeLogo = localStorage.getItem('argos_custom_logo');
 
-        history.forEach(base64 => {
+        entries.forEach(entry => {
+            const base64 = entry.base64;
             const wrapper = document.createElement('div');
             wrapper.className = 'logo-history-item-wrapper';
 
@@ -438,28 +479,24 @@ async function renderLogoHistory() {
             const btnDelete = document.createElement('div');
             btnDelete.className = 'logo-history-delete';
             btnDelete.innerHTML = '<i class="fas fa-times"></i>';
-            if (isGerenteRestrito) {
-                btnDelete.style.display = 'none';
-            }
 
             btnDelete.addEventListener('click', async (e) => {
                 e.stopPropagation();
-                if (confirm('Tem certeza que deseja remover esta logomarca do histórico?')) {
-                    const newHistory = history.filter(h => h !== base64);
-                    await AppDB.setItem('logos_history', newHistory);
-                    
-                    if (SupabaseConfig.isConnected()) {
-                        try {
-                            await SupabaseService.saveLogoHistory(newHistory);
-                        } catch (err) {
-                            console.error("Erro ao sincronizar histórico excluído com Supabase", err);
-                        }
+                if (!confirm('Tem certeza que deseja remover esta logomarca do histórico?')) return;
+
+                if (entry.id && SupabaseConfig.isConnected()) {
+                    try {
+                        await SupabaseService.deleteLogoPorMunicipio(entry.id);
+                    } catch (err) {
+                        console.error('Erro ao excluir logo do município na nuvem:', err);
                     }
-                    
-                    // Se excluiu a logo ativa do histórico, a logo principal continua intacta.
-                    // Para apagá-la do sistema de vez, ele usa o botão "Excluir" principal.
-                    renderLogoHistory();
                 }
+                const localHist = (await AppDB.getItem('logos_history') || []).filter(h => h !== base64);
+                await AppDB.setItem('logos_history', localHist);
+                if (SupabaseConfig.isConnected() && !entry.id) {
+                    try { await SupabaseService.saveLogoHistory(localHist); } catch (err) {}
+                }
+                renderLogoHistory();
             });
 
             img.addEventListener('click', async () => {
@@ -470,9 +507,9 @@ async function renderLogoHistory() {
                 if (SupabaseConfig.isConnected()) {
                     showLoading('Ativando logomarca na nuvem...');
                     try {
-                        const ativo = window.MunicipioContext ? MunicipioContext.getAtivo() : null;
-                        if (ativo && ativo.id) {
-                            await SupabaseService.saveLogoPorMunicipio(ativo.id, base64);
+                        const ativoAtual = window.MunicipioContext ? MunicipioContext.getAtivo() : null;
+                        if (ativoAtual && ativoAtual.id && ativoAtual.id !== 'local') {
+                            await SupabaseService.saveLogoPorMunicipio(ativoAtual.id, base64);
                         } else {
                             await SupabaseService.saveLogo(base64);
                         }
@@ -481,7 +518,7 @@ async function renderLogoHistory() {
                             await SupabaseService.logAction(user.username, 'ARQUIVOS', 'MUDANCA_LOGO', 'Logomarca do PDF alterada pelo histórico.');
                         }
                         hideLoading();
-                        showToast('✅ Logomarca alterada com sucesso na Nuvem!', 'success');
+                        showToast('✅ Logomarca ativada para este município!', 'success');
                     } catch (err) {
                         console.error("Erro ao salvar logo no Supabase:", err);
                         hideLoading();
@@ -507,7 +544,19 @@ function updateLogoPreview() {
     const previewBox = document.getElementById('logoPreviewBox');
     const placeholder = document.getElementById('logoPreviewPlaceholder');
     const previewImg = document.getElementById('logoPreviewImage');
-    
+    const simImg = document.getElementById('logoPdfSimImg');
+    const simFallback = document.getElementById('logoPdfSimFallback');
+    const simTitle = document.getElementById('logoPdfSimTitle');
+
+    const ativo = window.MunicipioContext ? MunicipioContext.getAtivo() : null;
+    const munNome = (ativo && ativo.nome) || (window.datasets && window.datasets[0]?.municipio) || '';
+    const munUf = (ativo && ativo.uf) || (window.datasets && window.datasets[0]?.uf) || '';
+    if (simTitle) {
+        simTitle.textContent = munNome
+            ? `PREFEITURA DE ${String(munNome).toUpperCase()}${munUf ? ' — ' + String(munUf).toUpperCase() : ''}`
+            : 'PREFEITURA MUNICIPAL';
+    }
+
     if (previewBox && placeholder && previewImg) {
         if (customLogo) {
             previewImg.src = customLogo;
@@ -517,6 +566,18 @@ function updateLogoPreview() {
             previewImg.src = '';
             previewImg.classList.add('hidden');
             placeholder.classList.remove('hidden');
+        }
+    }
+
+    if (simImg && simFallback) {
+        if (customLogo) {
+            simImg.src = customLogo;
+            simImg.classList.remove('hidden');
+            simFallback.classList.add('hidden');
+        } else {
+            simImg.src = '';
+            simImg.classList.add('hidden');
+            simFallback.classList.remove('hidden');
         }
     }
 }
@@ -545,6 +606,9 @@ function bindLogoUpload() {
                 };
                 input.click();
             } else {
+                if (typeof MunicipioContext.syncLogoMunicipioModal === 'function') {
+                    MunicipioContext.syncLogoMunicipioModal();
+                }
                 showModal('modalSelecionarMunicipioLogo');
             }
         } else {
@@ -585,33 +649,70 @@ function bindLogoUpload() {
         const file = e.target.files[0];
         if (!file) return;
 
+        const isImageFile = (file.type && file.type.startsWith('image/')) || /\.(png|jpe?g|webp|gif)$/i.test(file.name || '');
+        if (!isImageFile) {
+            showToast('⚠️ Selecione um arquivo de imagem válido (PNG ou JPG).', 'warn');
+            input.value = '';
+            return;
+        }
+
         const reader = new FileReader();
         reader.onload = async (event) => {
             try {
                 const base64 = event.target.result;
-                
+                if (typeof base64 !== 'string' || !/^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);base64,/i.test(base64.trim())) {
+                    showToast('⚠️ O arquivo selecionado não é uma imagem válida.', 'warn');
+                    return;
+                }
+
                 // Add to history
-                let history = await AppDB.getItem('logos_history') || [];
+                let history = (await AppDB.getItem('logos_history') || [])
+                    .filter(h => typeof h === 'string' && /^data:image\//i.test(h));
                 history = history.filter(h => h !== base64);
                 history.unshift(base64);
                 if (history.length > 10) history.pop();
                 await AppDB.setItem('logos_history', history);
 
-                localStorage.setItem('argos_custom_logo', base64);
-                updateLogoPreview();
+                const ativo = window.MunicipioContext ? MunicipioContext.getAtivo() : null;
+                const logoMunicipio = window._logoMunicipioSelecionado;
+                let appliedToActive = !ativo || !ativo.id;
+
+                if (logoMunicipio && logoMunicipio.municipio && ativo && ativo.nome) {
+                    const normAtivo = typeof SupabaseService !== 'undefined'
+                        ? SupabaseService.normalizeMunicipio(ativo.nome)
+                        : ativo.nome.toUpperCase().trim();
+                    const normTarget = typeof SupabaseService !== 'undefined'
+                        ? SupabaseService.normalizeMunicipio(logoMunicipio.municipio)
+                        : logoMunicipio.municipio.toUpperCase().trim();
+                    if (normAtivo === normTarget && (!ativo.uf || !logoMunicipio.uf || ativo.uf.toUpperCase() === logoMunicipio.uf.toUpperCase())) {
+                        appliedToActive = true;
+                    }
+                } else if (!logoMunicipio) {
+                    appliedToActive = true;
+                }
+
+                if (appliedToActive) {
+                    localStorage.setItem('argos_custom_logo', base64);
+                    updateLogoPreview();
+                }
                 renderLogoHistory();
 
                 // v4.0: Salvar logo vinculada ao município selecionado
                 if (SupabaseConfig.isConnected()) {
                     showLoading('Salvando logomarca na nuvem...');
                     try {
-                        const logoMunicipio = window._logoMunicipioSelecionado;
                         if (logoMunicipio && logoMunicipio.uf && logoMunicipio.municipio) {
                             const municipioId = await MunicipioContext.registrarOuObterMunicipio(logoMunicipio.municipio, logoMunicipio.uf);
                             if (municipioId) {
                                 await SupabaseService.saveLogoPorMunicipio(municipioId, base64);
+                                if (ativo && ativo.id === municipioId) {
+                                    localStorage.setItem('argos_custom_logo', base64);
+                                    updateLogoPreview();
+                                }
                             }
                             window._logoMunicipioSelecionado = null;
+                        } else if (ativo && ativo.id && ativo.id !== 'local') {
+                            await SupabaseService.saveLogoPorMunicipio(ativo.id, base64);
                         } else {
                             // Fallback: salvar na tabela global (comportamento legado)
                             await SupabaseService.saveLogo(base64);
@@ -623,7 +724,8 @@ function bindLogoUpload() {
                             await SupabaseService.logAction(user.username, 'ARQUIVOS', 'UPLOAD_LOGO', desc);
                         }
                         hideLoading();
-                        showToast('✅ Logomarca salva com sucesso na Nuvem!', 'success');
+                        const destinoTxt = logoMunicipio ? ` para ${logoMunicipio.municipio}-${logoMunicipio.uf}` : '';
+                        showToast(`✅ Logomarca salva com sucesso na Nuvem${destinoTxt}!`, 'success');
                     } catch (err) {
                         console.error("Erro ao salvar logo no Supabase:", err);
                         hideLoading();
@@ -635,6 +737,8 @@ function bindLogoUpload() {
             } catch(err) {
                 console.error(err);
                 showToast('❌ Erro: Imagem muito grande para salvar no navegador.', 'error');
+            } finally {
+                input.value = '';
             }
         };
         reader.readAsDataURL(file);
@@ -3367,8 +3471,9 @@ function bindImport() {
 
     if (fileInput) {
         fileInput.addEventListener('change', e => {
-            const file = e.target.files[0];
-            if (file) processFile(file);
+            if (e.target.files && e.target.files.length > 0) {
+                processFiles(e.target.files);
+            }
         });
     }
 
@@ -3378,8 +3483,9 @@ function bindImport() {
         dropzone.addEventListener('drop', e => {
             e.preventDefault();
             dropzone.classList.remove('drag-over');
-            const file = e.dataTransfer.files[0];
-            if (file) processFile(file);
+            if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                processFiles(e.dataTransfer.files);
+            }
         });
     }
 
@@ -3491,165 +3597,329 @@ function bindImportPortaria() {
     });
 }
 
+function readFileAsTextPromise(file) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(reader.error || new Error('Falha na leitura do arquivo'));
+        reader.onload = e => resolve(e.target.result);
+        reader.readAsText(file, 'UTF-8');
+    });
+}
+
 function processFile(file) {
-    showLoading('Lendo arquivo...');
-    const reader = new FileReader();
-    reader.onerror = e => {
-        hideLoading();
-        alert('Erro ao ler o arquivo: ' + reader.error);
-    };
-    reader.onload = e => {
-        hideLoading();
+    if (!file) return;
+    processFiles([file]);
+}
+
+async function processFiles(fileList) {
+    const files = Array.from(fileList || []).filter(Boolean);
+    if (files.length === 0) return;
+
+    if (files.length === 1) {
         try {
-            processContent(e.target.result, file.name);
-        } catch(err) {
-            alert('Erro ao processar conteúdo: ' + err.message + '\n' + err.stack);
+            showLoading('Lendo arquivo...');
+            const text = await readFileAsTextPromise(files[0]);
+            hideLoading();
+            await processContentAsync(text, files[0].name, null);
+        } catch (err) {
+            hideLoading();
+            showToast('❌ Erro ao ler arquivo: ' + (err.message || err), 'error');
         }
+        return;
+    }
+
+    // Importação em lote sequencial
+    const previewEl = document.getElementById('importPreview');
+    const batchCtx = {
+        isBatch: true,
+        saveToCloud: null,
+        resolvedByRaw: {},
+        switchConfirmed: false,
+        importedCount: 0,
+        skippedCount: 0,
+        errorCount: 0,
+        cancelled: false,
+        lastParsed: null
     };
-    reader.readAsText(file, 'UTF-8');
+
+    try {
+        for (let i = 0; i < files.length; i++) {
+            const file = files[i];
+            const msg = `Importando lote (${i + 1}/${files.length}): ${file.name}`;
+            showLoading(msg);
+            if (previewEl) {
+                previewEl.classList.remove('hidden');
+                previewEl.innerHTML = `<div style="padding:0.65rem 0.85rem; border-radius:0.5rem; background:#f0f9ff; border:1px solid #bae6fd; font-size:0.8rem; color:#0369a1;">
+                    <strong><i class="fas fa-layer-group"></i> Processando lote:</strong> ${i + 1} de ${files.length} — <span>${escapeInlineArg(file.name)}</span>
+                </div>`;
+            }
+
+            try {
+                const text = await readFileAsTextPromise(file);
+                await processContentAsync(text, file.name, batchCtx);
+                if (batchCtx.cancelled) break;
+            } catch (fileErr) {
+                console.error(`Erro no arquivo ${file.name}:`, fileErr);
+                batchCtx.errorCount++;
+            }
+        }
+
+        if (batchCtx.importedCount > 0 && window.datasets && window.datasets.length > 0) {
+            showLoading('Consolidando painel e carregando Portaria...');
+            const agg = buildAggregatedData(window.datasets);
+            await PortariaModule.loadPortariaForMunicipio(agg.municipio, agg.uf);
+            loadData(agg);
+            await renderArquivosManager();
+        }
+    } finally {
+        hideLoading();
+        if (previewEl) {
+            previewEl.classList.add('hidden');
+            previewEl.innerHTML = '';
+        }
+    }
+
+    if (batchCtx.cancelled) {
+        showToast('Importação em lote cancelada.', 'info');
+        return;
+    }
+
+    hideModal('modalImportar');
+    const resumoPartes = [`${batchCtx.importedCount} importado(s)`];
+    if (batchCtx.skippedCount > 0) resumoPartes.push(`${batchCtx.skippedCount} já existente(s)`);
+    if (batchCtx.errorCount > 0) resumoPartes.push(`${batchCtx.errorCount} com erro`);
+    showToast(`✅ Lote concluído: ${resumoPartes.join(' • ')}`, batchCtx.importedCount > 0 ? 'success' : 'warn');
+
+    if (batchCtx.lastParsed && typeof batchCtx.lastParsed.conteudo === 'string' && (window.PenteFinoEngine || window.MalhaFinaEngine)) {
+        const engine = window.PenteFinoEngine || window.MalhaFinaEngine;
+        setTimeout(() => {
+            if (typeof engine.executarComAnimacao3D === 'function') {
+                engine.executarComAnimacao3D(batchCtx.lastParsed);
+            } else {
+                engine.executar(batchCtx.lastParsed);
+            }
+        }, 350);
+    }
 }
 
 function processContent(content, fileName = 'arquivo') {
-    showLoading('Processando e salvando dados SIA/SUS...');
-    setTimeout(async () => {
-        try {
-            const parsed = Parser.parseTXT(content);
-            if (parsed && parsed.unidades && parsed.unidades.length > 0) {
-                parsed.conteudoOriginal = content;
-                if (!window.datasets) window.datasets = [];
+    return processContentAsync(content, fileName, null);
+}
 
-                // v4.0: VERIFICAÇÃO MULTI-MUNICÍPIO
-                const userSession = JSON.parse(sessionStorage.getItem('argos_user') || localStorage.getItem('argos_user') || 'null');
-                const temAcessoMulti = window.MunicipioContext ? MunicipioContext.temAcessoMulti(userSession) : false;
-                const municipioAtivo = window.MunicipioContext ? MunicipioContext.getAtivo() : null;
+async function processContentAsync(content, fileName = 'arquivo', batchCtx = null) {
+    const isBatch = Boolean(batchCtx && batchCtx.isBatch);
+    showLoading(isBatch ? `Processando ${fileName}...` : 'Processando e salvando dados SIA/SUS...');
+    await new Promise(r => setTimeout(r, isBatch ? 20 : 250));
 
-                if (window.datasets.length > 0) {
-                    const municipioExistente = window.datasets[0].municipio;
-                    if (parsed.municipio && municipioExistente && parsed.municipio.trim().toUpperCase() !== municipioExistente.trim().toUpperCase()) {
-                        hideLoading();
-
-                        if (!temAcessoMulti) {
-                            // Usuário restrito: bloquear
-                            showPermissionDeniedModal(parsed.municipio);
-                            showToast('❌ Você não tem permissão para importar dados de outro município.', 'error');
-                            return;
-                        }
-
-                        // Usuário com acesso multi: perguntar se quer trocar de contexto
-                        showContextSwitchModal(parsed.municipio, municipioExistente, async () => {
-                            // Confirmar troca: limpar dados locais, iniciar novo contexto
-                            window.datasets = [];
-                            await AppDB.removeItem('datasets');
-                            if (municipioAtivo && municipioAtivo.id) {
-                                await AppDB.removeItem('datasets_' + municipioAtivo.id);
-                            }
-                            // Reprocessar com o contexto limpo
-                            processContent(content, fileName);
-                        });
-                        return;
-                    }
-                }
-                
-                // Evitar Duplicidade
-                if (window.datasets.some(d => d.competencia === parsed.competencia)) {
-                    showToast(`⚠️ A competência ${parsed.competencia} já foi importada anteriormente!`, 'warn');
-                    hideLoading();
-                    return;
-                }
-
-                // Função para finalizar a importação após a decisão (ou imediatamente se já for nuvem)
-                const finalizarImportacao = async (salvarNaNuvem) => {
-                    showLoading('Processando e salvando dados SIA/SUS...');
-                    try {
-                        window.datasets.push(parsed);
-                        await AppDB.setItem('datasets', window.datasets);
-                        
-                        // Registrar município e salvar produção no Supabase se solicitado
-                        if (salvarNaNuvem && SupabaseConfig.isConnected() && window.MunicipioContext) {
-                            try {
-                                const municipioId = await MunicipioContext.registrarOuObterMunicipio(parsed.municipio, parsed.uf);
-                                if (municipioId) {
-                                    MunicipioContext.setAtivo({ id: municipioId, nome: parsed.municipio, uf: parsed.uf });
-                                    const user = userSession || {};
-                                    await SupabaseService.saveProducaoSia(municipioId, parsed.competencia, fileName, parsed, user.username || 'sistema');
-                                    await SupabaseService.logAction(user.username || 'sistema', 'ARQUIVOS', 'IMPORTACAO_SIA', `${fileName} (${parsed.competencia}) de ${parsed.municipio}-${parsed.uf} importado e salvo na nuvem.`);
-                                    
-                                    // Carregar a logomarca do município recém-importado/selecionado
-                                    try {
-                                        const logo = await SupabaseService.loadLogoPorMunicipio(municipioId);
-                                        if (logo && logo.logo_base64) {
-                                            localStorage.setItem('argos_custom_logo', logo.logo_base64);
-                                        } else {
-                                            localStorage.removeItem('argos_custom_logo');
-                                        }
-                                        if (typeof updateLogoPreview === 'function') updateLogoPreview();
-                                    } catch (logoErr) {
-                                        console.error('Erro ao carregar logo após importação:', logoErr);
-                                    }
-                                }
-                            } catch (cloudErr) {
-                                console.error('Erro ao salvar produção no Supabase:', cloudErr);
-                                showToast('⚠️ Dados salvos localmente. Erro ao sincronizar com nuvem.', 'warn');
-                            }
-                        }
-                        
-                        const agg = buildAggregatedData(window.datasets);
-                        await PortariaModule.loadPortariaForMunicipio(agg.municipio, agg.uf);
-                        loadData(agg);
-                        
-                        await registerImport(fileName, 'SIA/SUS', parsed.competencia);
-                        
-                        hideModal('modalImportar');
-                        showToast(`✅ ${parsed.competencia} — ${parsed.municipio}-${parsed.uf} importado com sucesso!`, 'success');
-
-                        // Aciona o Pente Fino Anti-Glosa com o Radar Cyber ARGOS
-                        if (typeof parsed.conteudo === 'string' && (window.PenteFinoEngine || window.MalhaFinaEngine)) {
-                            const engine = window.PenteFinoEngine || window.MalhaFinaEngine;
-                            setTimeout(() => {
-                                if (typeof engine.executarComAnimacao3D === 'function') {
-                                    engine.executarComAnimacao3D(parsed);
-                                } else {
-                                    engine.executar(parsed);
-                                }
-                            }, 400);
-                        }
-                    } catch(err) {
-                        showToast('❌ Erro na finalização do processamento: ' + err.message, 'error');
-                    } finally {
-                        hideLoading();
-                    }
-                };
-
-                // Verificar se o município já existe nas bases da nuvem
-                let jaExisteNaNuvem = false;
-                if (SupabaseConfig.isConnected()) {
-                    const bases = await SupabaseService.listarResumoBasesNuvem();
-                    jaExisteNaNuvem = bases.some(b => b.nome.trim().toUpperCase() === parsed.municipio.trim().toUpperCase());
-                }
-
-                hideLoading();
-
-                if (SupabaseConfig.isConnected() && !jaExisteNaNuvem) {
-                    // Município novo: Pausar e perguntar
-                    window.showCloudOrLocalModal(parsed.municipio, () => {
-                        finalizarImportacao(true); // Salvar na Nuvem
-                    }, () => {
-                        finalizarImportacao(false); // Apenas Local
-                    });
-                } else {
-                    // Já existe na nuvem ou não está conectado: Finaliza normal (salvando na nuvem por padrão)
-                    finalizarImportacao(SupabaseConfig.isConnected());
-                }
-                
+    try {
+        const parsed = Parser.parseTXT(content);
+        if (!(parsed && parsed.unidades && parsed.unidades.length > 0)) {
+            if (isBatch) {
+                batchCtx.errorCount++;
             } else {
                 showToast('⚠️ Não foi possível reconhecer o formato do arquivo.', 'warn');
                 hideLoading();
             }
-        } catch(e) {
+            return;
+        }
+
+        parsed.conteudoOriginal = content;
+        if (!window.datasets) window.datasets = [];
+
+        // Desambiguar município caso o cabeçalho SIA/SUS venha truncado (ex.: SMS-IGARAP, SMS-SAO JO)
+        if (parsed.isMunicipioAmbiguous && Array.isArray(parsed.municipioCandidates) && parsed.municipioCandidates.length > 0) {
+            const rawKey = `${parsed.municipioRaw || parsed.municipio}_${parsed.uf}`;
+            if (isBatch && batchCtx.resolvedByRaw[rawKey]) {
+                parsed.municipio = batchCtx.resolvedByRaw[rawKey].municipio;
+                parsed.uf = batchCtx.resolvedByRaw[rawKey].uf;
+                parsed.isMunicipioAmbiguous = false;
+            } else {
+                const norm = (s) => typeof SupabaseService !== 'undefined'
+                    ? SupabaseService.normalizeMunicipio(s)
+                    : String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
+                const candSet = new Set(parsed.municipioCandidates.map(norm));
+
+                const activeName = (window.datasets[0]?.municipio) || (window.MunicipioContext?.getAtivo()?.nome) || '';
+                const activeCand = parsed.municipioCandidates.find(c => norm(c) === norm(activeName));
+                if (activeCand) {
+                    parsed.municipio = activeCand;
+                    parsed.isMunicipioAmbiguous = false;
+                } else if (SupabaseConfig.isConnected()) {
+                    const bases = await SupabaseService.listarResumoBasesNuvem();
+                    const cloudMatches = (bases || []).filter(b => candSet.has(norm(b.nome)) && (!b.uf || b.uf.toUpperCase() === parsed.uf));
+                    if (cloudMatches.length === 1) {
+                        const matchedCat = parsed.municipioCandidates.find(c => norm(c) === norm(cloudMatches[0].nome));
+                        parsed.municipio = matchedCat || cloudMatches[0].nome;
+                        parsed.isMunicipioAmbiguous = false;
+                    }
+                }
+
+                if (parsed.isMunicipioAmbiguous) {
+                    hideLoading();
+                    const escolhido = await window.promptConfirmarMunicipioImportacao(parsed);
+                    if (!escolhido) {
+                        if (isBatch) batchCtx.cancelled = true;
+                        else showToast('Importação cancelada.', 'info');
+                        return;
+                    }
+                    parsed.municipio = escolhido.municipio;
+                    parsed.uf = escolhido.uf;
+                    parsed.isMunicipioAmbiguous = false;
+                    if (isBatch) batchCtx.resolvedByRaw[rawKey] = escolhido;
+                    showLoading(`Processando ${fileName}...`);
+                }
+            }
+        }
+
+        // v4.0: VERIFICAÇÃO MULTI-MUNICÍPIO
+        const userSession = JSON.parse(sessionStorage.getItem('argos_user') || localStorage.getItem('argos_user') || 'null');
+        const temAcessoMulti = window.MunicipioContext ? MunicipioContext.temAcessoMulti(userSession) : false;
+        const municipioAtivo = window.MunicipioContext ? MunicipioContext.getAtivo() : null;
+
+        if (window.datasets.length > 0) {
+            const municipioExistente = window.datasets[0].municipio;
+            const normMun = (s) => typeof SupabaseService !== 'undefined'
+                ? SupabaseService.normalizeMunicipio(s)
+                : String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
+            if (parsed.municipio && municipioExistente && normMun(parsed.municipio) !== normMun(municipioExistente)) {
+                hideLoading();
+
+                if (!temAcessoMulti) {
+                    showPermissionDeniedModal(parsed.municipio);
+                    showToast('❌ Você não tem permissão para importar dados de outro município.', 'error');
+                    if (isBatch) batchCtx.cancelled = true;
+                    return;
+                }
+
+                const confirmed = await new Promise((resolve) => {
+                    showContextSwitchModal(parsed.municipio, municipioExistente, () => resolve(true), () => resolve(false));
+                });
+                if (!confirmed) {
+                    if (isBatch) batchCtx.cancelled = true;
+                    return;
+                }
+                window.datasets = [];
+                await AppDB.removeItem('datasets');
+                if (municipioAtivo && municipioAtivo.id) {
+                    await AppDB.removeItem('datasets_' + municipioAtivo.id);
+                }
+                showLoading(`Processando ${fileName}...`);
+            }
+        }
+
+        // Evitar Duplicidade
+        if (window.datasets.some(d => d.competencia === parsed.competencia)) {
+            if (isBatch) {
+                batchCtx.skippedCount++;
+            } else {
+                showToast(`⚠️ A competência ${parsed.competencia} já foi importada anteriormente!`, 'warn');
+                hideLoading();
+            }
+            return;
+        }
+
+        const finalizarImportacao = async (salvarNaNuvem) => {
+            showLoading(isBatch ? `Salvando ${parsed.competencia} (${fileName})...` : 'Processando e salvando dados SIA/SUS...');
+            try {
+                window.datasets.push(parsed);
+                await AppDB.setItem('datasets', window.datasets);
+
+                if (salvarNaNuvem && SupabaseConfig.isConnected() && window.MunicipioContext) {
+                    try {
+                        const municipioId = await MunicipioContext.registrarOuObterMunicipio(parsed.municipio, parsed.uf);
+                        if (municipioId) {
+                            MunicipioContext.setAtivo(municipioId, parsed.municipio, parsed.uf);
+                            const user = userSession || {};
+                            await SupabaseService.saveProducaoSia(municipioId, parsed.competencia, fileName, parsed, user.username || 'sistema');
+                            await SupabaseService.logAction(user.username || 'sistema', 'ARQUIVOS', 'IMPORTACAO_SIA', `${fileName} (${parsed.competencia}) de ${parsed.municipio}-${parsed.uf} importado e salvo na nuvem.`);
+
+                            try {
+                                const logo = await SupabaseService.loadLogoPorMunicipio(municipioId);
+                                if (logo && SupabaseService.isValidLogoDataUrl(logo.logo_base64)) {
+                                    localStorage.setItem('argos_custom_logo', logo.logo_base64);
+                                } else {
+                                    localStorage.removeItem('argos_custom_logo');
+                                }
+                                if (typeof updateLogoPreview === 'function') updateLogoPreview();
+                                if (!isBatch && typeof renderLogoHistory === 'function') renderLogoHistory();
+                            } catch (logoErr) {
+                                console.error('Erro ao carregar logo após importação:', logoErr);
+                            }
+                        }
+                    } catch (cloudErr) {
+                        console.error('Erro ao salvar produção no Supabase:', cloudErr);
+                        if (!isBatch) showToast('⚠️ Dados salvos localmente. Erro ao sincronizar com nuvem.', 'warn');
+                    }
+                }
+
+                await registerImport(fileName, 'SIA/SUS', parsed.competencia);
+
+                if (isBatch) {
+                    batchCtx.importedCount++;
+                    batchCtx.lastParsed = parsed;
+                    return;
+                }
+
+                const agg = buildAggregatedData(window.datasets);
+                await PortariaModule.loadPortariaForMunicipio(agg.municipio, agg.uf);
+                loadData(agg);
+
+                hideModal('modalImportar');
+                showToast(`✅ ${parsed.competencia} — ${parsed.municipio}-${parsed.uf} importado com sucesso!`, 'success');
+
+                if (typeof parsed.conteudo === 'string' && (window.PenteFinoEngine || window.MalhaFinaEngine)) {
+                    const engine = window.PenteFinoEngine || window.MalhaFinaEngine;
+                    setTimeout(() => {
+                        if (typeof engine.executarComAnimacao3D === 'function') {
+                            engine.executarComAnimacao3D(parsed);
+                        } else {
+                            engine.executar(parsed);
+                        }
+                    }, 400);
+                }
+            } catch (err) {
+                if (isBatch) batchCtx.errorCount++;
+                else showToast('❌ Erro na finalização do processamento: ' + err.message, 'error');
+            } finally {
+                if (!isBatch) hideLoading();
+            }
+        };
+
+        let salvarNuvemDecisao = SupabaseConfig.isConnected();
+        if (isBatch && batchCtx.saveToCloud !== null) {
+            salvarNuvemDecisao = batchCtx.saveToCloud;
+            await finalizarImportacao(salvarNuvemDecisao);
+            return;
+        }
+
+        let jaExisteNaNuvem = false;
+        if (SupabaseConfig.isConnected()) {
+            const bases = await SupabaseService.listarResumoBasesNuvem();
+            const normMun = (s) => SupabaseService.normalizeMunicipio(s);
+            jaExisteNaNuvem = bases.some(b => normMun(b.nome) === normMun(parsed.municipio));
+        }
+
+        if (!isBatch) hideLoading();
+
+        if (SupabaseConfig.isConnected() && !jaExisteNaNuvem) {
+            hideLoading();
+            const escolhaNuvem = await new Promise((resolve) => {
+                window.showCloudOrLocalModal(parsed.municipio, () => resolve(true), () => resolve(false));
+            });
+            if (isBatch) batchCtx.saveToCloud = escolhaNuvem;
+            await finalizarImportacao(escolhaNuvem);
+        } else {
+            if (isBatch) batchCtx.saveToCloud = salvarNuvemDecisao;
+            await finalizarImportacao(salvarNuvemDecisao);
+        }
+    } catch (e) {
+        if (isBatch) {
+            batchCtx.errorCount++;
+        } else {
             showToast('❌ Erro ao processar: ' + e.message, 'error');
             hideLoading();
         }
-    }, 500);
+    }
 }
 
 /**
@@ -3683,6 +3953,86 @@ window.showCloudOrLocalModal = function(municipioNome, onSalvarNuvem, onApenasLo
         showModal('modalCloudOrLocal');
     }
 }
+
+/**
+ * Solicita confirmação do município oficial quando o arquivo SIA/SUS traz cabeçalho truncado/ambíguo
+ */
+window.promptConfirmarMunicipioImportacao = function(parsed) {
+    return new Promise((resolve) => {
+        const existing = document.getElementById('modalConfirmarMunicipioImport');
+        if (existing) existing.remove();
+
+        const ufs = Object.keys(window.MUNICIPIOS_BR || {}).sort();
+        const initialUf = (parsed.uf && window.MUNICIPIOS_BR && window.MUNICIPIOS_BR[parsed.uf]) ? parsed.uf : 'MA';
+        const candidates = Array.isArray(parsed.municipioCandidates) && parsed.municipioCandidates.length > 0
+            ? parsed.municipioCandidates
+            : ((window.MUNICIPIOS_BR && window.MUNICIPIOS_BR[initialUf]) || []);
+
+        const overlay = document.createElement('div');
+        overlay.id = 'modalConfirmarMunicipioImport';
+        overlay.className = 'modal-overlay';
+        overlay.innerHTML = `
+            <div class="modal-card" style="max-width: 460px;">
+                <div class="modal-header">
+                    <h3><i class="fas fa-map-marker-alt"></i> Confirmar Município do Arquivo</h3>
+                    <button type="button" class="modal-close" id="btnFecharConfirmarMun">&times;</button>
+                </div>
+                <div class="modal-body" style="display:flex; flex-direction:column; gap:0.85rem;">
+                    <p style="font-size:0.84rem; color:var(--gray-600); line-height:1.45; margin:0;">
+                        O cabeçalho deste arquivo SIA/SUS veio abreviado como <strong>${escapeInlineArg(parsed.municipioRaw || parsed.municipio)}</strong>.
+                        Selecione o município oficial para evitar cadastros truncados:
+                    </p>
+                    <div>
+                        <label style="display:block; font-size:0.75rem; font-weight:700; color:var(--gray-500); margin-bottom:0.25rem;">UF</label>
+                        <select id="confirmMunUf" class="select-municipio-carregar" style="width:100%;">
+                            ${ufs.map(u => `<option value="${u}" ${u === initialUf ? 'selected' : ''}>${u}</option>`).join('')}
+                        </select>
+                    </div>
+                    <div>
+                        <label style="display:block; font-size:0.75rem; font-weight:700; color:var(--gray-500); margin-bottom:0.25rem;">Município Oficial</label>
+                        <select id="confirmMunNome" class="select-municipio-carregar" style="width:100%;"></select>
+                    </div>
+                </div>
+                <div class="modal-footer" style="display:flex; justify-content:flex-end; gap:0.5rem; margin-top:1rem;">
+                    <button type="button" class="btn-secondary" id="btnCancelarConfirmarMun">Cancelar</button>
+                    <button type="button" class="btn-primary" id="btnSalvarConfirmarMun">Confirmar Município</button>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(overlay);
+
+        const selUf = overlay.querySelector('#confirmMunUf');
+        const selNome = overlay.querySelector('#confirmMunNome');
+
+        const fillCities = (uf, preferList) => {
+            const fullList = (window.MUNICIPIOS_BR && window.MUNICIPIOS_BR[uf]) || [];
+            const sugestoes = Array.isArray(preferList) && preferList.length > 0 && uf === initialUf
+                ? preferList
+                : [];
+            const rest = fullList.filter(m => !sugestoes.includes(m));
+            let html = '';
+            if (sugestoes.length > 0) {
+                html += `<optgroup label="Sugestões correspondentes">${sugestoes.map(m => `<option value="${m}">${m}</option>`).join('')}</optgroup>`;
+            }
+            html += `<optgroup label="Todos os municípios (${uf})">${rest.map(m => `<option value="${m}">${m}</option>`).join('')}</optgroup>`;
+            selNome.innerHTML = html;
+        };
+
+        fillCities(initialUf, candidates);
+        selUf.addEventListener('change', () => fillCities(selUf.value, []));
+
+        const finish = (val) => {
+            overlay.remove();
+            resolve(val);
+        };
+        overlay.querySelector('#btnFecharConfirmarMun').onclick = () => finish(null);
+        overlay.querySelector('#btnCancelarConfirmarMun').onclick = () => finish(null);
+        overlay.querySelector('#btnSalvarConfirmarMun').onclick = () => {
+            if (!selNome.value) return;
+            finish({ municipio: selNome.value, uf: selUf.value });
+        };
+    });
+};
 
 /* =========================================================
    AGREGADOR DE MÚLTIPLOS MESES
@@ -4492,7 +4842,7 @@ async function renderArquivosManager() {
         });
     }
 
-    // Bind busca rápida da tabela (uma única vez)
+    // Bind busca rápida e ferramentas em lote da tabela (uma única vez)
     const filtroInput = document.getElementById('filtroHistoricoArquivos');
     if (filtroInput && !filtroInput.hasAttribute('data-bound')) {
         filtroInput.addEventListener('input', () => {
@@ -4504,6 +4854,18 @@ async function renderArquivosManager() {
             });
         });
         filtroInput.setAttribute('data-bound', 'true');
+    }
+
+    const btnBaixarTodos = document.getElementById('btnBaixarTodosArquivos');
+    if (btnBaixarTodos && !btnBaixarTodos.hasAttribute('data-bound')) {
+        btnBaixarTodos.addEventListener('click', () => downloadAllImportedFiles());
+        btnBaixarTodos.setAttribute('data-bound', 'true');
+    }
+
+    const btnExportarInventario = document.getElementById('btnExportarInventarioArquivos');
+    if (btnExportarInventario && !btnExportarInventario.hasAttribute('data-bound')) {
+        btnExportarInventario.addEventListener('click', () => exportarInventarioArquivos());
+        btnExportarInventario.setAttribute('data-bound', 'true');
     }
 
     // Tabela de Histórico de Arquivos de Faturamento SIA/SUS
@@ -4518,6 +4880,10 @@ async function renderArquivosManager() {
                 return window.datasets.some(d => d.competencia === i.competencia);
             })
             .sort((a, b) => getCompetenciaSortValue(a.competencia) - getCompetenciaSortValue(b.competencia));
+
+        window._arquivosFaturamentosAtuais = faturamentos;
+        if (btnBaixarTodos) btnBaixarTodos.disabled = faturamentos.length === 0;
+        if (btnExportarInventario) btnExportarInventario.disabled = faturamentos.length === 0;
 
         if (countSubEl) {
             countSubEl.textContent = faturamentos.length > 0
@@ -5098,6 +5464,128 @@ window.downloadImportedFile = async function(competencia, fileName) {
     }
 };
 
+window.downloadAllImportedFiles = async function() {
+    const lista = Array.isArray(window._arquivosFaturamentosAtuais) ? window._arquivosFaturamentosAtuais : [];
+    if (lista.length === 0) {
+        showToast('⚠️ Nenhum arquivo disponível para download.', 'warn');
+        return;
+    }
+    const datasets = window.datasets || (await AppDB.getItem('datasets')) || [];
+    let baixados = 0;
+    showToast(`⬇️ Iniciando download de ${lista.length} arquivo(s)...`, 'info');
+    for (let i = 0; i < lista.length; i++) {
+        const item = lista[i];
+        const ds = datasets.find(d => d.competencia === item.competencia);
+        const built = buildSiaFileContentForDownload(ds);
+        if (built) {
+            const targetName = item.fileName || `SIA_${String(item.competencia || 'arquivo').replace('/', '_')}.txt`;
+            const blob = new Blob([built.content], { type: built.mimeType });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = targetName;
+            a.style.display = 'none';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            baixados++;
+            if (i < lista.length - 1) {
+                await new Promise(r => setTimeout(r, 260));
+            }
+        }
+    }
+    if (SupabaseConfig.isConnected() && baixados > 0) {
+        try {
+            const user = JSON.parse(sessionStorage.getItem('argos_user') || localStorage.getItem('argos_user') || '{}');
+            if (user.username) {
+                SupabaseService.logAction(user.username, 'ARQUIVOS', 'DOWNLOAD_LOTE_SIA', `Download em lote de ${baixados} arquivo(s) SIA/SUS.`).catch(() => {});
+            }
+        } catch (e) {}
+    }
+    showToast(`✅ ${baixados} arquivo(s) enviado(s) para download.`, 'success');
+};
+
+window.exportarInventarioArquivos = async function() {
+    const lista = Array.isArray(window._arquivosFaturamentosAtuais) ? window._arquivosFaturamentosAtuais : [];
+    if (lista.length === 0) {
+        showToast('⚠️ Nenhum arquivo para exportar inventário.', 'warn');
+        return;
+    }
+    if (typeof XLSX === 'undefined') {
+        showToast('❌ Biblioteca Excel (XLSX) não carregada.', 'error');
+        return;
+    }
+
+    const datasets = window.datasets || (await AppDB.getItem('datasets')) || [];
+    const ativo = window.MunicipioContext ? MunicipioContext.getAtivo() : null;
+    const munNome = (ativo && ativo.nome) || (datasets[0]?.municipio) || 'MUNICIPIO';
+    const munUf = (ativo && ativo.uf) || (datasets[0]?.uf) || '';
+
+    let totQtdApres = 0, totQtdAprov = 0, totQtdGlos = 0;
+    let totValApres = 0, totValAprov = 0, totValGlos = 0;
+
+    const rows = lista.map(item => {
+        const ds = datasets.find(d => d.competencia === item.competencia);
+        const r = ds?.resumo || {};
+        const qApres = Number(r.qtdApresentada || 0);
+        const qAprov = Number(r.qtdAprovada || 0);
+        const qGlos = Number(r.qtdGlosada || 0);
+        const vApres = Number(r.valApresentado || 0);
+        const vAprov = Number(r.valAprovado || 0);
+        const vGlos = Number(r.valGlosado || 0);
+        const pct = vApres > 0 ? Number(((vAprov / vApres) * 100).toFixed(2)) : (vAprov > 0 ? 100 : 0);
+
+        totQtdApres += qApres;
+        totQtdAprov += qAprov;
+        totQtdGlos += qGlos;
+        totValApres += vApres;
+        totValAprov += vAprov;
+        totValGlos += vGlos;
+
+        return {
+            'Município': munNome,
+            'UF': munUf,
+            'Nome do Arquivo': item.fileName || '',
+            'Competência': item.competencia || '',
+            'Data de Importação': item.importDate || '',
+            'Qtd. Apresentada': qApres,
+            'Qtd. Aprovada': qAprov,
+            'Qtd. Glosada': qGlos,
+            'Valor Apresentado (R$)': Number(vApres.toFixed(2)),
+            'Valor Aprovado (R$)': Number(vAprov.toFixed(2)),
+            'Valor Glosado (R$)': Number(vGlos.toFixed(2)),
+            '% Aprovação': pct
+        };
+    });
+
+    rows.push({
+        'Município': munNome,
+        'UF': munUf,
+        'Nome do Arquivo': `TOTAL CONSOLIDADO (${lista.length} arquivos)`,
+        'Competência': '—',
+        'Data de Importação': '—',
+        'Qtd. Apresentada': totQtdApres,
+        'Qtd. Aprovada': totQtdAprov,
+        'Qtd. Glosada': totQtdGlos,
+        'Valor Apresentado (R$)': Number(totValApres.toFixed(2)),
+        'Valor Aprovado (R$)': Number(totValAprov.toFixed(2)),
+        'Valor Glosado (R$)': Number(totValGlos.toFixed(2)),
+        '% Aprovação': totValApres > 0 ? Number(((totValAprov / totValApres) * 100).toFixed(2)) : 100
+    });
+
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = [
+        { wch: 24 }, { wch: 5 }, { wch: 34 }, { wch: 13 }, { wch: 16 },
+        { wch: 16 }, { wch: 16 }, { wch: 14 }, { wch: 22 }, { wch: 22 }, { wch: 20 }, { wch: 13 }
+    ];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Inventario_SIA_SUS');
+    const safeSlug = String(munNome).replace(/[^A-Za-z0-9_-]+/g, '_');
+    XLSX.writeFile(wb, `ARGOS_Inventario_Arquivos_${safeSlug}.xlsx`);
+    showToast('✅ Inventário Excel exportado com sucesso!', 'success');
+};
+
 window.confirmDeleteImport = function(id, fileName, importDate, competencia) {
     window.pendingDelete = { id, fileName, importDate, competencia };
     
@@ -5116,7 +5604,7 @@ window.confirmDeleteImport = function(id, fileName, importDate, competencia) {
 /**
  * Modal de confirmação de troca de contexto (para users com acesso multi)
  */
-function showContextSwitchModal(municipioTentado, municipioExistente, onConfirm) {
+function showContextSwitchModal(municipioTentado, municipioExistente, onConfirm, onCancel = null) {
     const existing = document.getElementById('securityAlertModalOverlay');
     if (existing) existing.remove();
 
@@ -5149,7 +5637,7 @@ function showContextSwitchModal(municipioTentado, municipioExistente, onConfirm)
     document.body.appendChild(overlay);
 
     const closeOverlay = () => { overlay.style.transition='opacity 0.2s'; overlay.style.opacity='0'; setTimeout(()=>overlay.remove(),200); };
-    document.getElementById('btnContextSwitchCancel').addEventListener('click', closeOverlay);
+    document.getElementById('btnContextSwitchCancel').addEventListener('click', () => { closeOverlay(); if (onCancel) onCancel(); });
     document.getElementById('btnContextSwitchConfirm').addEventListener('click', () => { closeOverlay(); if (onConfirm) onConfirm(); });
 
     if (typeof modalBox.animate === 'function') {

@@ -1,3 +1,115 @@
+const VALID_BR_UFS = new Set([
+    'AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA',
+    'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN',
+    'RO', 'RR', 'RS', 'SC', 'SP', 'SE', 'TO'
+]);
+
+function normalizeMunicipioKey(str) {
+    return String(str || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toUpperCase()
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function stripSiaOrganPrefix(str) {
+    return String(str || '')
+        .replace(/^(SMS|FMS|PM|PREF\.?\s*MUN\.?|PREFEITURA\s+MUNICIPAL\s+DE|SEC\.?\s*MUN\.?\s*SAUDE\s*(DE)?)\s*[-:–]?\s*/i, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function resolveCanonicalMunicipio(rawName, rawUf, unidades = []) {
+    let ufClean = String(rawUf || '').trim().toUpperCase();
+    let nameWork = String(rawName || '').trim();
+
+    if (ufClean && !VALID_BR_UFS.has(ufClean)) {
+        // Ex.: "SMS-SAO JO" capturou "JO" como UF falsa -> reincorporar ao nome
+        nameWork = (nameWork + ' ' + ufClean).trim();
+        ufClean = 'MA';
+    }
+    if (!ufClean) ufClean = 'MA';
+
+    const cleanShort = stripSiaOrganPrefix(nameWork);
+    const keyShort = normalizeMunicipioKey(cleanShort);
+    const keyFull = normalizeMunicipioKey(nameWork);
+
+    const catalogoUf = (typeof window !== 'undefined' && window.MUNICIPIOS_BR && Array.isArray(window.MUNICIPIOS_BR[ufClean]))
+        ? window.MUNICIPIOS_BR[ufClean]
+        : [];
+
+    if (catalogoUf.length === 0 || !keyShort) {
+        return {
+            municipio: cleanShort || nameWork,
+            uf: ufClean,
+            ambiguous: false,
+            candidates: []
+        };
+    }
+
+    // 1. Correspondência exata (sem acento / case-insensitive)
+    const exact = catalogoUf.find(m => {
+        const k = normalizeMunicipioKey(m);
+        return k === keyShort || k === keyFull;
+    });
+    if (exact) {
+        return { municipio: exact, uf: ufClean, ambiguous: false, candidates: [exact] };
+    }
+
+    // 2. Correspondência por prefixo (ex.: "BERNAR" -> "Bernardo do Mearim", "TRIZID" -> "Trizidela do Vale")
+    const prefixMatches = catalogoUf.filter(m => {
+        const k = normalizeMunicipioKey(m);
+        // Também considerar abreviações comuns como "SAO JO" batendo com "SAO JOSE..." ou "SAO JOAO..."
+        if (k.startsWith(keyShort)) return true;
+        if (keyShort.length >= 5) {
+            const wordsShort = keyShort.split(' ');
+            const wordsCat = k.split(' ');
+            if (wordsShort.length >= 2 && wordsCat.length >= wordsShort.length) {
+                return wordsShort.every((w, idx) => wordsCat[idx].startsWith(w));
+            }
+        }
+        return false;
+    });
+
+    if (prefixMatches.length === 1) {
+        return {
+            municipio: prefixMatches[0],
+            uf: ufClean,
+            ambiguous: false,
+            candidates: prefixMatches
+        };
+    }
+
+    // 3. Desambiguação usando nomes das unidades CNES presentes no arquivo
+    const pool = prefixMatches.length > 1 ? prefixMatches : catalogoUf;
+    if (Array.isArray(unidades) && unidades.length > 0 && pool.length > 1) {
+        const unitText = normalizeMunicipioKey(unidades.map(u => u && u.nome ? u.nome : '').join(' | '));
+        const unitMatched = pool.filter(m => {
+            const km = normalizeMunicipioKey(m);
+            if (unitText.includes(km)) return true;
+            // Verificar ao menos prefixo longo da 1a ou 2a palavra significativa
+            const sig = km.split(' ').filter(w => w.length >= 5 && !['MUNICIPIO', 'SANTO', 'SANTA', 'MARANHAO'].includes(w));
+            return sig.length > 0 && sig.every(w => unitText.includes(w.slice(0, Math.min(w.length, 8))));
+        });
+        if (unitMatched.length === 1) {
+            return {
+                municipio: unitMatched[0],
+                uf: ufClean,
+                ambiguous: false,
+                candidates: unitMatched
+            };
+        }
+    }
+
+    return {
+        municipio: cleanShort || nameWork,
+        uf: ufClean,
+        ambiguous: prefixMatches.length !== 1 && ( /^SMS[-\s]/i.test(nameWork) || keyShort.length <= 10 || prefixMatches.length > 1 ),
+        candidates: prefixMatches.length > 0 ? prefixMatches : catalogoUf
+    };
+}
+
 function cleanUnitName(str) {
     if (!str) return '';
     return str.replace(/&l[0-9a-zA-Z.]+/gi, '')
@@ -264,7 +376,7 @@ const Parser = {
                 if (parts.length > 0) {
                     const munUF = parts[0].trim();
                     const ufMatch = munUF.match(/^(.*?)\s+([A-Z]{2})$/i);
-                    if (ufMatch) {
+                    if (ufMatch && VALID_BR_UFS.has(ufMatch[2].toUpperCase())) {
                         data.municipio = ufMatch[1].trim();
                         data.uf = ufMatch[2].toUpperCase();
                     } else {
@@ -431,7 +543,21 @@ const Parser = {
         data.procedimentos = procedimentos;
         data.cbos = cbos;
 
+        // Resolver nome oficial do município contra o catálogo IBGE/UF e unidades
+        if (data.municipio) {
+            const resolved = resolveCanonicalMunicipio(data.municipio, data.uf, data.unidades);
+            data.municipioRaw = data.municipio;
+            data.municipio = resolved.municipio;
+            data.uf = resolved.uf;
+            data.isMunicipioAmbiguous = resolved.ambiguous;
+            data.municipioCandidates = resolved.candidates;
+        }
+
         return data.unidades.length > 0 ? data : null;
+    },
+
+    resolveCanonicalMunicipio(rawName, rawUf, unidades) {
+        return resolveCanonicalMunicipio(rawName, rawUf, unidades);
     },
 
     isSigtapProcCode(code) {
@@ -449,6 +575,16 @@ const Parser = {
     repairDataset(ds) {
         if (!ds || typeof ds !== 'object') return { repaired: false, dataset: ds };
 
+        let municipioRepaired = false;
+        if (ds.municipio && (/^SMS[-\s]/i.test(ds.municipio) || (ds.uf && !VALID_BR_UFS.has(String(ds.uf).toUpperCase())))) {
+            const resolved = resolveCanonicalMunicipio(ds.municipio, ds.uf, ds.unidades);
+            if (!resolved.ambiguous && resolved.municipio) {
+                ds.municipio = resolved.municipio;
+                ds.uf = resolved.uf;
+                municipioRepaired = true;
+            }
+        }
+
         const hasCorruptedLinhas = Array.isArray(ds.linhas) && ds.linhas.some(
             l => l && l.proc && !isSigtapProcCode(l.proc)
         );
@@ -464,7 +600,7 @@ const Parser = {
             );
 
         if (!hasCorruptedLinhas && !hasCorruptedProcs && !needsSituacaoRepair) {
-            return { repaired: false, dataset: ds };
+            return { repaired: municipioRepaired, dataset: ds };
         }
 
         if (typeof ds.conteudoOriginal === 'string' && ds.conteudoOriginal.trim().length > 0) {

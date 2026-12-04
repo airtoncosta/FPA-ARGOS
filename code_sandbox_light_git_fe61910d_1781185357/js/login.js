@@ -688,20 +688,20 @@ const LoginModule = {
             }
         }
 
-        // Assegurar que a logomarca de Bacabal esteja selecionada e exibida
+        // Assegurar que a logomarca de Bacabal esteja selecionada somente se Bacabal estiver ativo sem logo
         try {
-            let activeLogo = localStorage.getItem('argos_custom_logo');
-            if (!activeLogo && window.SupabaseConfig && window.SupabaseConfig.isConnected() && window.SupabaseService) {
-                activeLogo = await window.SupabaseService.loadLogo();
-            }
-            if (!activeLogo && window.AppDB) {
-                const hist = await window.AppDB.getItem('logos_history') || [];
-                if (hist.length > 0) activeLogo = hist[0];
-            }
-            if (activeLogo) {
-                localStorage.setItem('argos_custom_logo', activeLogo);
-                if (typeof updateLogoPreview === 'function') updateLogoPreview();
-                if (typeof renderLogoHistory === 'function') renderLogoHistory();
+            const ativoCtx = window.MunicipioContext ? window.MunicipioContext.getAtivo() : null;
+            const isBacabalAtivo = !ativoCtx || (ativoCtx.nome && ativoCtx.nome.toUpperCase().includes('BACABAL'));
+            if (isBacabalAtivo) {
+                let activeLogo = localStorage.getItem('argos_custom_logo');
+                if (!activeLogo && window.SupabaseConfig && window.SupabaseConfig.isConnected() && window.SupabaseService) {
+                    activeLogo = await window.SupabaseService.loadLogo();
+                }
+                if (activeLogo) {
+                    localStorage.setItem('argos_custom_logo', activeLogo);
+                    if (typeof updateLogoPreview === 'function') updateLogoPreview();
+                    if (typeof renderLogoHistory === 'function') renderLogoHistory();
+                }
             }
         } catch (e) {
             console.warn('Erro ao garantir logo de Bacabal:', e);
