@@ -83,3 +83,63 @@ test('does not package inferred Portaria 134 labels as official data', async () 
         assert.throws(() => packageSnapshots({ root, key: crypto.randomBytes(32).toString('hex') }), /Portaria 134/);
     });
 });
+
+test('preserves previously packaged competencies when auto manifest only contains newly synced month', async () => {
+    await inTemporaryRepository(async root => {
+        fixture(root);
+        const key = crypto.randomBytes(32).toString('hex');
+        const initial = packageSnapshots({ root, key });
+
+        const auto = path.join(root, 'code_sandbox_light_git_fe61910d_1781185357', 'cnes_data', 'auto');
+        fs.rmSync(auto, { recursive: true, force: true });
+
+        const novRelative = 'snapshots/202611/rev-1-nov.json';
+        const novSnapshot = {
+            codigoIbge: '210120', competencia: '202611', estabelecimentos: [
+                { cnes: '0123456', profissionais: [{ cns: '700000000000002', nome: 'JOAO NOV', cbo: '223505', chTotal: 40 }] }
+            ]
+        };
+        const novBytes = Buffer.from(JSON.stringify(novSnapshot));
+        fs.mkdirSync(path.dirname(path.join(auto, novRelative)), { recursive: true });
+        fs.writeFileSync(path.join(auto, novRelative), novBytes);
+        fs.writeFileSync(path.join(auto, 'manifest.json'), JSON.stringify({
+            schema_version: 1, scope: { municipality_ibge: '210120', uf: 'MA' }, active_competence: '202611',
+            competencies: {
+                '202611': {
+                    revision: 1, status: 'published', published_at: '2026-12-04T09:00:00Z',
+                    source: 'DATASUS_FTP', snapshot: { path: novRelative, sha256: crypto.createHash('sha256').update(novBytes).digest('hex') },
+                    counts: { establishments: 1, professionals: 1, professional_links: 1, quarantined: 0 },
+                    coverage: { st: true, pf: true }
+                }
+            }
+        }));
+
+        const updated = packageSnapshots({ root, key });
+        assert.deepEqual(Object.keys(updated.competencies).sort(), ['202608', '202611']);
+        assert.equal(updated.active_competence, '202611');
+        assert.deepEqual(updated.competencies['202608'], initial.competencies['202608']);
+
+        const augDetails = await readEncryptedSnapshotDetails({ root, competence: '202608', key });
+        assert.equal(augDetails.competence, '202608');
+        const novDetails = await readEncryptedSnapshotDetails({ root, competence: '202611', key });
+        assert.deepEqual(novDetails.snapshot, novSnapshot);
+    });
+});
+
+test('keeps existing metadata unchanged when re-packaging identical source snapshot on fresh runner', async () => {
+    await inTemporaryRepository(async root => {
+        fixture(root);
+        const key = crypto.randomBytes(32).toString('hex');
+        const initial = packageSnapshots({ root, key });
+
+        const auto = path.join(root, 'code_sandbox_light_git_fe61910d_1781185357', 'cnes_data', 'auto');
+        const manifest = JSON.parse(fs.readFileSync(path.join(auto, 'manifest.json'), 'utf8'));
+        manifest.competencies['202608'].published_at = '2026-12-04T09:05:00Z';
+        manifest.competencies['202608'].source = 'DATASUS_S3_MIRROR';
+        manifest.competencies['202608'].revision = 9;
+        fs.writeFileSync(path.join(auto, 'manifest.json'), JSON.stringify(manifest));
+
+        const repacked = packageSnapshots({ root, key });
+        assert.deepEqual(repacked, initial);
+    });
+});

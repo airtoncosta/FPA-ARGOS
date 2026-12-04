@@ -1,0 +1,2 @@
+# PySUS 2.11.2: Python >=3.11,<3.14. Pin reviewed 2026-09-16.
+pysus==2.11.2

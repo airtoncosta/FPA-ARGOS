@@ -11,6 +11,7 @@
 
 # Dados de município extraídos
 *.txt
+!workers/cnes-sync/requirements.txt
 
 # Artefatos temporários
 git_status.txt
