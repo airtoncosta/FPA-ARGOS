@@ -1852,9 +1852,9 @@ const BpaModule = {
                 return false;
             }
             console.warn('Quota de localStorage atingida ao salvar chave:', key);
-            try {
-                // Tenta liberar espaço compactando produções antigas em cache (remove o texto bruto de produções sincronizadas)
-                if (key === this.storageKey || key === this.localProducoesKey) {
+            let compactValue = null;
+            if (key === this.storageKey || key === this.localProducoesKey) {
+                try {
                     const parsed = JSON.parse(value || '[]');
                     if (Array.isArray(parsed)) {
                         const compact = parsed.map(p => {
@@ -1864,21 +1864,26 @@ const BpaModule = {
                             }
                             return p;
                         });
-                        localStorage.setItem(key, JSON.stringify(compact));
-                        return true;
+                        compactValue = JSON.stringify(compact);
                     }
-                }
-            } catch (innerErr) {
-                try {
-                    localStorage.removeItem('argos_custom_logo');
-                    localStorage.setItem(key, value);
-                    return true;
-                } catch (_finalErr) {
-                    console.warn('Persistência local secundária adiada por cota do navegador:', _finalErr.message);
-                    return false;
+                } catch (_parseErr) {
+                    compactValue = null;
                 }
             }
-            return false;
+            if (compactValue !== null) {
+                try {
+                    localStorage.setItem(key, compactValue);
+                    return true;
+                } catch (_compactErr) {}
+            }
+            try {
+                localStorage.removeItem('argos_custom_logo');
+                localStorage.setItem(key, compactValue !== null ? compactValue : value);
+                return true;
+            } catch (_finalErr) {
+                console.warn('Persistência local secundária adiada por cota do navegador:', _finalErr.message);
+                return false;
+            }
         }
     },
 
@@ -2009,15 +2014,15 @@ const BpaModule = {
                         if (row.chave === 'bpa_unidades_manuais') {
                             foundCloudManuais = true;
                             if (Array.isArray(value)) {
-                                localStorage.setItem(this.unidadesManuaisKey, JSON.stringify(value));
+                                this.safeSetItem(this.unidadesManuaisKey, JSON.stringify(value));
                             }
                         } else if (row.chave === 'bpa_responsaveis') {
                             if (value && typeof value === 'object' && !Array.isArray(value)) {
-                                localStorage.setItem(this.responsaveisKey, JSON.stringify(value));
+                                this.safeSetItem(this.responsaveisKey, JSON.stringify(value));
                             }
                         } else if (row.chave === 'bpa_modalidades') {
                             if (value && typeof value === 'object' && !Array.isArray(value)) {
-                                localStorage.setItem(this.modalidadesKey, JSON.stringify(value));
+                                this.safeSetItem(this.modalidadesKey, JSON.stringify(value));
                             }
                         }
                     }
@@ -2069,7 +2074,7 @@ const BpaModule = {
             if (loadId !== this.loadId || username !== this.getCurrentUser().username) return;
             if (!Array.isArray(loaded)) throw new Error('Lista de produções inválida.');
             loaded = loaded.filter(p => this.canAccessProducao(p)).sort((a, b) => String(b.criado_em).localeCompare(String(a.criado_em)));
-            localStorage.setItem(this.storageKey, JSON.stringify(loaded));
+            this.safeSetItem(this.storageKey, JSON.stringify(loaded));
         } catch (error) {
             if (loadId !== this.loadId || username !== this.getCurrentUser().username) return;
             const privileged = this.isAdminOrFrancileide();
@@ -2104,7 +2109,7 @@ const BpaModule = {
         });
 
         if (wasSanitized) {
-            localStorage.setItem(this.storageKey, JSON.stringify(loaded));
+            this.safeSetItem(this.storageKey, JSON.stringify(loaded));
         }
 
         // Limpeza de chaves antigas de TOMOGRAFIA salvas no localStorage do usuário
@@ -2114,7 +2119,7 @@ const BpaModule = {
                 const respObj = JSON.parse(respStr);
                 if (respObj['TOMOGRAFIA']) {
                     delete respObj['TOMOGRAFIA'];
-                    localStorage.setItem(this.responsaveisKey, JSON.stringify(respObj));
+                    this.safeSetItem(this.responsaveisKey, JSON.stringify(respObj));
                 }
             }
             const modalStr = localStorage.getItem(this.modalidadesKey);
@@ -2122,7 +2127,7 @@ const BpaModule = {
                 const modalObj = JSON.parse(modalStr);
                 if (modalObj['TOMOGRAFIA']) {
                     delete modalObj['TOMOGRAFIA'];
-                    localStorage.setItem(this.modalidadesKey, JSON.stringify(modalObj));
+                    this.safeSetItem(this.modalidadesKey, JSON.stringify(modalObj));
                 }
             }
         } catch(e){}
@@ -2351,7 +2356,7 @@ const BpaModule = {
         }
         this.producoes.splice(index, 1);
         try { this.removerDaOutbox(id); } catch (e) {}
-        localStorage.setItem(this.storageKey, JSON.stringify(this.producoes));
+        this.safeSetItem(this.storageKey, JSON.stringify(this.producoes));
 
         // Notificar o modulo de Espelho de Produção para expurgo em cascata
         try {
@@ -2657,7 +2662,7 @@ const BpaModule = {
         prod.email_enviado_em = new Date().toISOString();
         prod.email_destinatario = dest;
         prod.email_status = 'EML_GERADO';
-        localStorage.setItem(this.storageKey, JSON.stringify(this.producoes));
+        this.safeSetItem(this.storageKey, JSON.stringify(this.producoes));
 
         if (window.SupabaseConfig && window.SupabaseConfig.isConnected()) {
             try {
@@ -2712,7 +2717,7 @@ const BpaModule = {
         prod.email_enviado_em = new Date().toISOString();
         prod.email_destinatario = dest;
         prod.email_status = 'GMAIL_ABERTO';
-        localStorage.setItem(this.storageKey, JSON.stringify(this.producoes));
+        this.safeSetItem(this.storageKey, JSON.stringify(this.producoes));
 
         if (window.SupabaseConfig && window.SupabaseConfig.isConnected()) {
             try {
@@ -2770,14 +2775,24 @@ const BpaModule = {
             const copia = (document.getElementById('emailBpaCc') && document.getElementById('emailBpaCc').value.trim()) || '';
             const assunto = (document.getElementById('emailBpaAssunto') && document.getElementById('emailBpaAssunto').value.trim()) || emailData.assunto;
 
-            // Codificar conteúdo em Base64 para anexo real
-            let base64Content = '';
-            try {
-                base64Content = btoa(unescape(encodeURIComponent(prod.conteudo_arquivo || '')));
-            } catch(e) {
-                base64Content = btoa(prod.conteudo_arquivo || '');
+            let forceResend = false;
+            if (prod.email_status === 'ENVIADO' &&
+                String(prod.email_destinatario || '').trim().toLowerCase() === destinatario.toLowerCase()) {
+                if (!confirm(`Esta produção já consta como ENVIADA para ${destinatario}. Deseja reenviar mesmo assim?`)) {
+                    return;
+                }
+                forceResend = true;
             }
 
+            const encodeAttachmentBase64 = () => {
+                try {
+                    return btoa(unescape(encodeURIComponent(prod.conteudo_arquivo || '')));
+                } catch(e) {
+                    return btoa(prod.conteudo_arquivo || '');
+                }
+            };
+
+            const isLocalOnly = !!prod._localOnly || String(prod.id || '').startsWith('local-');
             const payload = {
                 producaoId: prod.id,
                 destinatario,
@@ -2786,43 +2801,62 @@ const BpaModule = {
                 corpoHtml: emailData.corpoHtml,
                 corpoTexto: emailData.corpoTexto,
                 nomeArquivo: prod.nome_arquivo || 'PRODUCAO.BPA',
-                conteudoBase64: base64Content
+                forceResend,
+                _localOnly: isLocalOnly
             };
+            if (isLocalOnly) {
+                payload.conteudoBase64 = encodeAttachmentBase64();
+            }
 
-            // Carregar credenciais salvas no navegador para garantir envio mesmo se server.js estiver desincronizado
-            let localCreds = {};
-            try {
-                const s = localStorage.getItem('argos_bpa_email_config_v2');
-                if (s) localCreds = JSON.parse(s);
-            } catch(e){}
-
+            // Envia credenciais apenas quando digitadas explicitamente na gaveta de configuração
             const drawerUser = document.getElementById('cfgEmailSmtpUser');
             const drawerPass = document.getElementById('cfgEmailSmtpPass');
-            if (drawerUser && drawerUser.value.trim()) localCreds.smtp_user = drawerUser.value.trim();
-            if (drawerPass && drawerPass.value.trim() && drawerPass.value !== '••••••••') localCreds.smtp_pass = drawerPass.value.trim();
+            if ((drawerUser && drawerUser.value.trim()) || (drawerPass && drawerPass.value.trim() && drawerPass.value !== '••••••••')) {
+                const emailConfig = {};
+                if (drawerUser && drawerUser.value.trim()) emailConfig.smtp_user = drawerUser.value.trim();
+                if (drawerPass && drawerPass.value.trim() && drawerPass.value !== '••••••••') emailConfig.smtp_pass = drawerPass.value.trim();
+                payload.emailConfig = emailConfig;
+            }
 
-            payload.emailConfig = localCreds;
-
-            // Disparo via endpoint oficial no Servidor ARGOS (server.js)
+            // Disparo via endpoint oficial no Servidor ARGOS (server.js / Vercel)
             let sendSucceeded = false;
             let deliveryMethod = '';
+            let serverConfirmation = null;
 
-            try {
+            const postSend = async (bodyPayload) => {
                 const response = await fetch('/api/bpa/enviar-email', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload)
+                    body: JSON.stringify(bodyPayload)
                 });
-
                 if (response.status === 404) {
                     throw new Error('SERVIDOR_PRECISA_REINICIAR');
                 }
+                if (!response.ok) return null;
+                return await response.json();
+            };
 
-                if (response.ok) {
-                    const result = await response.json();
+            try {
+                let result = await postSend(payload);
+                if (result && result.duplicateBlocked) {
+                    if (confirm(result.message || `Esta produção já foi enviada para ${destinatario}. Deseja reenviar?`)) {
+                        result = await postSend({ ...payload, forceResend: true });
+                    } else {
+                        prod.email_status = result.email_status || 'ENVIADO';
+                        prod.email_destinatario = result.email_destinatario || destinatario;
+                        prod.email_enviado_em = result.email_enviado_em || prod.email_enviado_em;
+                        this.safeSetItem(this.storageKey, JSON.stringify(this.producoes));
+                        this.closeEmailModal();
+                        this.renderAll();
+                        return;
+                    }
+                }
+
+                if (result) {
                     if (result.success) {
                         sendSucceeded = true;
                         deliveryMethod = result.method || 'servidor';
+                        serverConfirmation = result;
                     } else if (result.needConfig) {
                         // Servidor não possui credenciais configuradas ainda
                         if (alertBox) {
@@ -2884,10 +2918,14 @@ const BpaModule = {
                     const client = window.SupabaseConfig.getClient();
                     if (client && client.functions) {
                         try {
-                            const edgeRes = await client.functions.invoke('enviar-bpa-email', { body: payload });
+                            const edgePayload = payload.conteudoBase64
+                                ? payload
+                                : { ...payload, conteudoBase64: encodeAttachmentBase64() };
+                            const edgeRes = await client.functions.invoke('enviar-bpa-email', { body: edgePayload });
                             if (edgeRes && !edgeRes.error && edgeRes.data && edgeRes.data.success) {
                                 sendSucceeded = true;
                                 deliveryMethod = 'supabase-edge';
+                                serverConfirmation = edgeRes.data;
                             }
                         } catch(e){}
                     }
@@ -2910,28 +2948,29 @@ const BpaModule = {
                 return;
             }
 
-            // Atualizar registro local e no banco
-            prod.email_enviado_em = new Date().toISOString();
-            prod.email_destinatario = destinatario;
-            prod.email_status = 'ENVIADO';
+            // Atualizar registro local e, caso o servidor não tenha confirmado na nuvem, sincronizar no Supabase
+            prod.email_enviado_em = (serverConfirmation && serverConfirmation.email_enviado_em) || new Date().toISOString();
+            prod.email_destinatario = (serverConfirmation && serverConfirmation.email_destinatario) || destinatario;
+            prod.email_status = (serverConfirmation && serverConfirmation.email_status) || 'ENVIADO';
 
-            if (window.SupabaseConfig && window.SupabaseConfig.isConnected()) {
+            if (!(serverConfirmation && serverConfirmation.cloudConfirmed) && window.SupabaseConfig && window.SupabaseConfig.isConnected()) {
                 try {
                     const client = window.SupabaseConfig.getClient();
                     if (client) {
                         await client.from('producoes_bpa').update({
                             email_enviado_em: prod.email_enviado_em,
                             email_destinatario: prod.email_destinatario,
-                            email_status: 'ENVIADO'
+                            email_status: prod.email_status
                         }).eq('id', prod.id);
                     }
                 } catch(e){}
             }
 
-            localStorage.setItem(this.storageKey, JSON.stringify(this.producoes));
+            this.safeSetItem(this.storageKey, JSON.stringify(this.producoes));
             this.closeEmailModal();
             this.renderAll();
-            this.showToast(`Produção enviada com sucesso com anexo para ${destinatario}! (${deliveryMethod.toUpperCase()})`, 'success');
+            const zipSuffix = (serverConfirmation && serverConfirmation.compressed) ? ' [Compactado .zip]' : '';
+            this.showToast(`Produção enviada com sucesso com anexo para ${destinatario}! (${deliveryMethod.toUpperCase()})${zipSuffix}`, 'success');
         } catch (err) {
             console.error('Erro ao enviar e-mail:', err);
             if (alertBox) {
@@ -3050,7 +3089,7 @@ const BpaModule = {
             };
 
             // 1. Sempre salvar no localStorage imediatamente
-            localStorage.setItem('argos_bpa_email_config_v2', JSON.stringify(payload));
+            this.safeSetItem('argos_bpa_email_config_v2', JSON.stringify(payload));
 
             // 2. Salvar no backend
             let serverSaved = false;
@@ -3111,7 +3150,7 @@ const BpaModule = {
             };
 
             // Salvar no localStorage
-            localStorage.setItem('argos_bpa_email_config_v2', JSON.stringify(payload));
+            this.safeSetItem('argos_bpa_email_config_v2', JSON.stringify(payload));
 
             const res = await fetch('/api/bpa/testar-conexao-email', {
                 method: 'POST',
