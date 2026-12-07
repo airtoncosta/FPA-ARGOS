@@ -109,12 +109,12 @@
     "202610": {
       "status": "published",
       "revision": 1,
-      "published_at": "2026-12-05T17:36:36Z",
-      "source": "DATASUS_S3_MIRROR",
+      "published_at": "2026-12-07T22:16:03Z",
+      "source": "DATASUS_FTP",
       "blob": {
-        "path": "snapshots/202610/rev-1-766f6a77a5019d34bcc43f4aa946322a50e00144625b2836af4463ff28b6ac89.json.enc",
-        "sha256": "766f6a77a5019d34bcc43f4aa946322a50e00144625b2836af4463ff28b6ac89",
-        "source_sha256": "499814b71a82835f074df04f83d97e9f1ddef4830c1f2373cfb3af4b026ae0f9"
+        "path": "snapshots/202610/rev-1-9a69e698d7575ac9212e4c67885f9cbb02d3dda6da0666221a46c3488384ea73.json.enc",
+        "sha256": "9a69e698d7575ac9212e4c67885f9cbb02d3dda6da0666221a46c3488384ea73",
+        "source_sha256": "eb1f779f641c28134fece42992c7f7ad4ba9493c0cbadbfb6cee441d676cb716"
       },
       "counts": {
         "establishments": 118,
