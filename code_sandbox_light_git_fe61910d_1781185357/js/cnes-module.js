@@ -61,6 +61,7 @@ window.CnesModule = (function () {
         movimentacoesMessage: '',
         movimentacoesFiltro: {
             tipo: 'TODAS',
+            escopo: 'mantidos', // 'mantidos' (49 unidades municipais mantidas) | 'todas'
             search: '',
             cnes: '',
             page: 1,
@@ -3760,6 +3761,64 @@ window.CnesModule = (function () {
         render();
     }
 
+    function obterUnidadesMantidasMovimentacoes() {
+        return (state.estabelecimentos || []).filter(isUnidadeMantidaMunicipal);
+    }
+
+    function obterEscopoEfetivoMovimentacoes(filtro = state.movimentacoesFiltro) {
+        const desejado = (filtro && filtro.escopo) || 'mantidos';
+        if (desejado === 'mantidos' && obterUnidadesMantidasMovimentacoes().length > 0) {
+            return 'mantidos';
+        }
+        return 'todas';
+    }
+
+    function isItemMovimentacaoMantido(item) {
+        if (!item) return false;
+        const cleanCnes = String(item.cnes || '').replace(/\D/g, '').padStart(7, '0');
+        if (state.ibge === '210120' || (state.municipio && state.municipio.toUpperCase() === 'BACABAL')) {
+            if (CNES_BACABAL_MANTIDOS_49.has(cleanCnes)) return true;
+        }
+        const estab = (state.estabelecimentos || []).find(u =>
+            String(u.cnes || '').replace(/\D/g, '').padStart(7, '0') === cleanCnes
+        );
+        return estab ? isUnidadeMantidaMunicipal(estab) : false;
+    }
+
+    function setMovimentacoesEscopo(escopo) {
+        state.movimentacoesFiltro.escopo = escopo === 'todas' ? 'todas' : 'mantidos';
+        state.movimentacoesFiltro.page = 1;
+        if (state.movimentacoesFiltro.escopo === 'mantidos' && state.movimentacoesFiltro.cnes) {
+            if (!isItemMovimentacaoMantido({ cnes: state.movimentacoesFiltro.cnes })) {
+                state.movimentacoesFiltro.cnes = '';
+            }
+        }
+        render();
+    }
+
+    function resumirMovimentacoesNoEscopo(mov, filtro = state.movimentacoesFiltro) {
+        const base = (mov && mov.resumo) || {};
+        if (!mov || !mov.detalhes) return base;
+        const escopoEfetivo = obterEscopoEfetivoMovimentacoes(filtro);
+        if (escopoEfetivo !== 'mantidos') return base;
+        const entradas = (mov.detalhes.entradas || []).filter(isItemMovimentacaoMantido);
+        const saidas = (mov.detalhes.saidas || []).filter(isItemMovimentacaoMantido);
+        const alteracoes = (mov.detalhes.alteracoesCargaHoraria || []).filter(isItemMovimentacaoMantido);
+        const alertas = (mov.detalhes.alertasPortaria134 || []).filter(isItemMovimentacaoMantido);
+        const saldoHorasSemanais =
+            entradas.reduce((acc, it) => acc + (Number(it.chAtual) || 0), 0) -
+            saidas.reduce((acc, it) => acc + (Number(it.chAnterior) || 0), 0) +
+            alteracoes.reduce((acc, it) => acc + (Number(it.diferencaCh) || 0), 0);
+        return {
+            ...base,
+            entradas: entradas.length,
+            saidas: saidas.length,
+            alteracoesCargaHoraria: alteracoes.length,
+            alertasPortaria134: alertas.length,
+            saldoHorasSemanais
+        };
+    }
+
     function filtrarItensMovimentacoes(mov, filtro = state.movimentacoesFiltro) {
         if (!mov || !mov.detalhes) return [];
         let itens = mov.detalhes.todas || [];
@@ -3767,6 +3826,9 @@ window.CnesModule = (function () {
         else if (filtro.tipo === 'SAIDA') itens = mov.detalhes.saidas || [];
         else if (filtro.tipo === 'ALTERACAO_CH') itens = mov.detalhes.alteracoesCargaHoraria || [];
         else if (filtro.tipo === 'PORTARIA134') itens = mov.detalhes.alertasPortaria134 || [];
+        if (obterEscopoEfetivoMovimentacoes(filtro) === 'mantidos') {
+            itens = itens.filter(isItemMovimentacaoMantido);
+        }
         if (filtro.cnes) itens = itens.filter(it => String(it.cnes) === String(filtro.cnes));
         if (filtro.search) {
             itens = itens.filter(it =>
@@ -3796,7 +3858,8 @@ window.CnesModule = (function () {
         const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
         const link = document.createElement('a');
         link.href = URL.createObjectURL(blob);
-        link.download = `CNES_Auditoria_Movimentacoes_${state.municipio}_${state.competenciaAtiva}.csv`;
+        const escopoSuffix = obterEscopoEfetivoMovimentacoes() === 'mantidos' ? '_RedeMantida' : '';
+        link.download = `CNES_Auditoria_Movimentacoes_${state.municipio}${escopoSuffix}_${state.competenciaAtiva}.csv`;
         link.click();
 
         if (typeof showToast === 'function') {
@@ -3878,12 +3941,16 @@ window.CnesModule = (function () {
                 const contentW = pageW - (2 * margin); // 273 mm
 
                 const mov = state.movimentacoes;
-                const res = mov.resumo || {};
                 const f = state.movimentacoesFiltro || {};
+                const escopoEfetivo = obterEscopoEfetivoMovimentacoes(f);
+                const totalMantidosPdf = obterUnidadesMantidasMovimentacoes().length;
 
-                // Filtros aplicados se houver (CNES ou Search)
+                // Filtros aplicados se houver (Escopo Mantido, CNES ou Search)
                 const filtrarPorContexto = (lista) => {
                     let items = lista || [];
+                    if (escopoEfetivo === 'mantidos') {
+                        items = items.filter(isItemMovimentacaoMantido);
+                    }
                     if (f.cnes) items = items.filter(it => String(it.cnes) === String(f.cnes));
                     if (f.search) {
                         items = items.filter(it =>
@@ -3899,6 +3966,11 @@ window.CnesModule = (function () {
                 const entradas = filtrarPorContexto(mov.detalhes.entradas);
                 const saidas = filtrarPorContexto(mov.detalhes.saidas);
                 const alteracoes = filtrarPorContexto(mov.detalhes.alteracoesCargaHoraria);
+                const alertasPdf = filtrarPorContexto(mov.detalhes.alertasPortaria134);
+                const saldoHorasPdf =
+                    entradas.reduce((acc, it) => acc + (Number(it.chAtual) || 0), 0) -
+                    saidas.reduce((acc, it) => acc + (Number(it.chAnterior) || 0), 0) +
+                    alteracoes.reduce((acc, it) => acc + (Number(it.diferencaCh) || 0), 0);
 
                 // Helper para formatar CBO e ocupação sem redundância
                 const formatarCboPdf = (item) => {
@@ -3918,10 +3990,12 @@ window.CnesModule = (function () {
                     return cbo ? `${cbo} - ${ocupacao}` : ocupacao;
                 };
 
-                let filtroDesc = '';
+                let filtroDesc = escopoEfetivo === 'mantidos'
+                    ? `Escopo: Rede Municipal Mantida (${totalMantidosPdf} Unidades)`
+                    : 'Escopo: Toda a Rede Homologada';
                 if (f.cnes) {
                     const u = state.estabelecimentos.find(e => String(e.cnes) === String(f.cnes));
-                    filtroDesc += `Filtro CNES: ${f.cnes}${u ? ' - ' + u.nomeFantasia : ''}`;
+                    filtroDesc += ` | Filtro CNES: ${f.cnes}${u ? ' - ' + u.nomeFantasia : ''}`;
                 }
                 if (f.search) {
                     filtroDesc += (filtroDesc ? ' | ' : '') + `Busca: "${f.search}"`;
@@ -4021,7 +4095,7 @@ window.CnesModule = (function () {
                     {
                         titulo: 'SALDO LÍQUIDO',
                         sub: 'Variação Semanal SUS',
-                        valor: `${(res.saldoHorasSemanais >= 0 ? '+' : '')}${fmtNum(res.saldoHorasSemanais || 0)}h`,
+                        valor: `${(saldoHorasPdf >= 0 ? '+' : '')}${fmtNum(saldoHorasPdf || 0)}h`,
                         color: [124, 58, 237],     // #7c3aed
                         bg: [250, 245, 255],       // #faf5ff
                         border: [233, 213, 255]    // #e9d5ff
@@ -4029,7 +4103,7 @@ window.CnesModule = (function () {
                     {
                         titulo: 'PORTARIA 134',
                         sub: 'Oficial CNES Net',
-                        valor: `${fmtNum(res.alertasPortaria134 || 0)}`,
+                        valor: `${fmtNum(alertasPdf.length || 0)}`,
                         color: [220, 38, 38],      // #dc2626
                         bg: [254, 242, 242],       // #fef2f2
                         border: [254, 202, 202]    // #fecaca
@@ -4339,7 +4413,8 @@ window.CnesModule = (function () {
                 }
 
                 // Salvar arquivo PDF
-                const filename = `CNES_Auditoria_Movimentacoes_${state.municipio || 'BACABAL'}_${state.uf || 'MA'}_${resolverCompetenciaAtivaFallback()}.pdf`;
+                const escopoPdfSuffix = escopoEfetivo === 'mantidos' ? '_RedeMantida' : '';
+                const filename = `CNES_Auditoria_Movimentacoes_${state.municipio || 'BACABAL'}_${state.uf || 'MA'}${escopoPdfSuffix}_${resolverCompetenciaAtivaFallback()}.pdf`;
                 doc.save(filename);
 
                 if (typeof showToast === 'function') {
@@ -4375,8 +4450,13 @@ window.CnesModule = (function () {
         }
 
         const mov = state.movimentacoes;
-        const res = (mov && mov.resumo) || {};
         const f = state.movimentacoesFiltro;
+        const unidadesMantidas = obterUnidadesMantidasMovimentacoes();
+        const totalMantidos = unidadesMantidas.length;
+        const totalGeral = (state.estabelecimentos || []).length;
+        const escopoEfetivo = obterEscopoEfetivoMovimentacoes(f);
+        const res = resumirMovimentacoesNoEscopo(mov, f);
+        const estabelecimentosNoEscopo = escopoEfetivo === 'mantidos' ? unidadesMantidas : (state.estabelecimentos || []);
 
         const itens = filtrarItensMovimentacoes(mov, f);
 
@@ -4405,7 +4485,9 @@ window.CnesModule = (function () {
                             Auditoria de Movimentação Cadastral — ${state.municipio} / ${state.uf}
                         </h2>
                         <p style="margin: 0.3rem 0 0 0; font-size: 0.85rem; opacity: 0.9;">
-                            Comparação entre arquivos mensais publicados de vínculos e carga horária semanal.
+                            ${escopoEfetivo === 'mantidos'
+                                ? `Escopo ativo: <strong>Rede Municipal Mantida (${totalMantidos} Unidades)</strong> — comparação de vínculos e carga horária semanal.`
+                                : `Comparação entre arquivos mensais publicados de vínculos e carga horária semanal (${totalGeral} estabelecimentos).`}
                         </p>
                     </div>
 
@@ -4489,9 +4571,26 @@ window.CnesModule = (function () {
                         </div>
 
                         <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
+                            ${totalMantidos > 0 ? `
+                                <div class="cnes-escopo-wrapper" style="margin: 0;">
+                                    <span class="cnes-escopo-label">
+                                        <i class="fas fa-building-shield"></i> Escopo:
+                                    </span>
+                                    <select class="cnes-escopo-select"
+                                            onchange="window.CnesModule.setMovimentacoesEscopo(this.value)">
+                                        <option value="mantidos" ${escopoEfetivo === 'mantidos' ? 'selected' : ''}>
+                                            🏥 Rede Municipal Mantida (${totalMantidos} Unidades)
+                                        </option>
+                                        <option value="todas" ${escopoEfetivo === 'todas' ? 'selected' : ''}>
+                                            🌐 Toda a Rede Homologada (${totalGeral} Estabelecimentos)
+                                        </option>
+                                    </select>
+                                </div>
+                            ` : ''}
+
                             <select style="padding: 0.4rem 0.6rem; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 0.82rem; max-width: 240px;" onchange="window.CnesModule.setMovimentacoesCnes(this.value)">
-                                <option value="">Todos os Estabelecimentos</option>
-                                ${state.estabelecimentos.map(u => `
+                                <option value="">${escopoEfetivo === 'mantidos' ? `Todas as ${totalMantidos} Unidades Municipais` : 'Todos os Estabelecimentos'}</option>
+                                ${estabelecimentosNoEscopo.map(u => `
                                     <option value="${u.cnes}" ${f.cnes === u.cnes ? 'selected' : ''}>${u.cnes} - ${u.nomeFantasia}</option>
                                 `).join('')}
                             </select>
@@ -4634,6 +4733,7 @@ window.CnesModule = (function () {
         abrirMovimentacoes: abrirMovimentacoes,
         calcularMovimentacoes: calcularMovimentacoes,
         setFiltroMovimentacao: setFiltroMovimentacao,
+        setMovimentacoesEscopo: setMovimentacoesEscopo,
         setMovimentacoesSearch: setMovimentacoesSearch,
         setMovimentacoesCnes: setMovimentacoesCnes,
         setMovimentacoesPage: setMovimentacoesPage,

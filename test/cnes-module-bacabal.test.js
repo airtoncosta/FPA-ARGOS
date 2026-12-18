@@ -620,4 +620,102 @@ test('prioriza vínculo oficial inline do snapshot Full-ZIP sobre mapa estático
     );
 });
 
+test('Auditoria de Movimentação Mensal filtra por padrão apenas unidades municipais mantidas (49 unidades) e recalcula KPIs, dropdown e PDF/CSV', async () => {
+    const competencies = [
+        { codigo: '202611', label: '11/2026', vigente: true },
+        { codigo: '202610', label: '10/2026', vigente: false }
+    ];
+    const makePayload = (comp, profsMantida, profsPrivada) => ({
+        source_type: 'published_snapshot',
+        codigoIbge: '210120',
+        competencia: comp,
+        competenciaPadrao: comp,
+        competencias: competencies,
+        coverage: { st: true, pf: true, services: true, habilitations: true, beds: true, equipment: true },
+        estabelecimentos: [
+            {
+                cnes: '2458004', // Pertence às 49 unidades mantidas de Bacabal
+                nomeFantasia: 'HOSPITAL MUNICIPAL DE BACABAL',
+                razaoSocial: 'MUNICIPIO DE BACABAL',
+                profissionais: profsMantida
+            },
+            {
+                cnes: '4169301', // Unidade privada (fora das 49 mantidas)
+                nomeFantasia: 'CLINICA PRIVADA TESTE',
+                razaoSocial: 'CLINICA PRIVADA LTDA',
+                profissionais: profsPrivada
+            }
+        ]
+    });
+
+    const payloadNov = makePayload(
+        '202611',
+        [{ linkIdentity: 'm-1', cns: '700000000000101', cbo: '223505', nome: 'ENFERMEIRA MUNICIPAL', chAmb: 40, chTotal: 40 }],
+        [{ linkIdentity: 'p-1', cns: '700000000000202', cbo: '225125', nome: 'MEDICO PRIVADO', chAmb: 20, chTotal: 20 }]
+    );
+    const payloadOct = makePayload('202610', [], []);
+
+    const { module, view, context } = loadModule({ active: payloadNov, '202610': payloadOct });
+    const pdfTexts = [];
+    const pdfRows = [];
+    let savedPdfName = '';
+    context.window.jspdf = {
+        jsPDF: class {
+            constructor() {
+                this.internal = {
+                    pageSize: { getWidth: () => 297, getHeight: () => 210 },
+                    getNumberOfPages: () => 1
+                };
+                this.lastAutoTable = { finalY: 90 };
+            }
+            setFillColor() {}
+            roundedRect() {}
+            rect() {}
+            setFont() {}
+            setFontSize() {}
+            setTextColor() {}
+            setDrawColor() {}
+            setLineWidth() {}
+            line() {}
+            addPage() {}
+            text(t) { pdfTexts.push(String(t)); }
+            autoTable(cfg) {
+                if (cfg && Array.isArray(cfg.body)) pdfRows.push(...cfg.body.flat().map(String));
+                this.lastAutoTable = { finalY: 110 };
+            }
+            getNumberOfPages() { return 1; }
+            setPage() {}
+            save(name) { savedPdfName = String(name || ''); }
+        }
+    };
+
+    await module.carregarDados();
+    await module.abrirMovimentacoes();
+
+    // Deve abrir por padrão no escopo Rede Municipal Mantida (somente unidade 2458004)
+    assert.match(view.innerHTML, /setMovimentacoesEscopo/);
+    assert.match(view.innerHTML, /Rede Municipal Mantida/);
+    assert.match(view.innerHTML, /ENFERMEIRA MUNICIPAL/);
+    assert.doesNotMatch(view.innerHTML, /MEDICO PRIVADO/);
+    assert.doesNotMatch(view.innerHTML, /CLINICA PRIVADA TESTE/);
+    // Saldo de horas no escopo mantido deve ser +40h (e não +60h)
+    assert.match(view.innerHTML, /\+40h/);
+
+    // PDF deve respeitar escopo mantido e imprimir o escopo + saldo de +40h + apenas ENFERMEIRA MUNICIPAL
+    const pdfOk = await module.exportarMovimentacoesPdf();
+    assert.equal(pdfOk, true);
+    assert.ok(pdfTexts.some(t => t.includes('Rede Municipal Mantida')), 'PDF deve informar escopo Rede Municipal Mantida');
+    assert.ok(pdfTexts.some(t => t.includes('+40h')), 'PDF deve recalcular saldo líquido de horas para +40h no escopo mantido');
+    assert.ok(pdfRows.some(cell => cell.includes('ENFERMEIRA MUNICIPAL')), 'Tabela do PDF deve incluir profissional da rede mantida');
+    assert.equal(pdfRows.some(cell => cell.includes('MEDICO PRIVADO')), false, 'Tabela do PDF não deve incluir profissional de unidade privada');
+    assert.match(savedPdfName, /_RedeMantida_/);
+
+    // Alternar para "todas" deve exibir também a unidade privada e +60h
+    module.setMovimentacoesEscopo('todas');
+    assert.match(view.innerHTML, /ENFERMEIRA MUNICIPAL/);
+    assert.match(view.innerHTML, /MEDICO PRIVADO/);
+    assert.match(view.innerHTML, /CLINICA PRIVADA TESTE/);
+    assert.match(view.innerHTML, /\+60h/);
+});
+
 
