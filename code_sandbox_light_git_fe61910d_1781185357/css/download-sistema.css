@@ -570,3 +570,388 @@
     text-decoration: none;
 }
 
+/* =========================================================
+   CENTRAL OFICIAL SIASUS — BARRA DE ABAS, BUSCA GLOBAL & LEITOR
+   ========================================================= */
+
+.ds-toolbar-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 0.95rem;
+    padding: 0.95rem 1.2rem;
+    margin-bottom: 1.5rem;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+}
+
+.ds-toolbar-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    flex-wrap: wrap;
+}
+
+.ds-global-search-box {
+    position: relative;
+    flex: 1 1 320px;
+    max-width: 520px;
+    display: flex;
+    align-items: center;
+}
+
+.ds-global-search-box .ds-search-input {
+    width: 100%;
+    padding-right: 2.2rem;
+}
+
+.ds-search-clear {
+    position: absolute;
+    right: 0.65rem;
+    background: transparent;
+    border: none;
+    color: #94a3b8;
+    cursor: pointer;
+    font-size: 0.85rem;
+    padding: 0.2rem;
+}
+
+.ds-search-clear:hover {
+    color: #0f172a;
+}
+
+.ds-portal-source-link {
+    font-size: 0.78rem;
+    color: #0284c7;
+    font-weight: 600;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.35rem 0.75rem;
+    background: #f0f9ff;
+    border: 1px solid #bae6fd;
+    border-radius: 0.5rem;
+    transition: all 0.15s ease;
+}
+
+.ds-portal-source-link:hover {
+    background: #e0f2fe;
+    color: #0369a1;
+}
+
+.ds-tabs-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    padding-top: 0.25rem;
+}
+
+.ds-tab-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.48rem 0.85rem;
+    border-radius: 0.6rem;
+    border: 1px solid #e2e8f0;
+    background: #f8fafc;
+    color: #334155;
+    font-size: 0.8rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.18s ease;
+    white-space: nowrap;
+}
+
+.ds-tab-pill:hover {
+    background: #f1f5f9;
+    border-color: #cbd5e1;
+    color: #0f172a;
+}
+
+.ds-tab-pill.active {
+    background: linear-gradient(135deg, #0284c7, #0369a1);
+    color: #ffffff;
+    border-color: #0369a1;
+    box-shadow: 0 3px 10px rgba(2, 132, 199, 0.28);
+}
+
+.ds-tab-pill.active .ds-tab-count {
+    background: rgba(255, 255, 255, 0.22);
+    color: #ffffff;
+}
+
+.ds-tab-pill.is-offline {
+    opacity: 0.78;
+    border-style: dashed;
+}
+
+.ds-tab-count {
+    background: #e2e8f0;
+    color: #475569;
+    font-size: 0.7rem;
+    font-weight: 800;
+    padding: 0.1rem 0.45rem;
+    border-radius: 9999px;
+}
+
+/* Grid de Acesso Rápido (Aba Principais) */
+.ds-quick-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+    gap: 1rem;
+    margin-bottom: 1.75rem;
+}
+
+.ds-system-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 0.9rem;
+    padding: 1.15rem 1.25rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 0.85rem;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
+    transition: all 0.18s ease;
+}
+
+.ds-system-card:hover {
+    border-color: #bae6fd;
+    box-shadow: 0 8px 18px rgba(2, 132, 199, 0.08);
+    transform: translateY(-2px);
+}
+
+.ds-system-card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.ds-system-card-title {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+}
+
+.ds-system-icon {
+    width: 2.3rem;
+    height: 2.3rem;
+    border-radius: 0.6rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1rem;
+    flex-shrink: 0;
+}
+
+.ds-system-name {
+    font-size: 0.96rem;
+    font-weight: 800;
+    color: #0f172a;
+    margin: 0;
+}
+
+.ds-system-meta {
+    font-size: 0.74rem;
+    color: #64748b;
+    margin-top: 0.1rem;
+}
+
+.ds-system-highlight {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 0.55rem;
+    padding: 0.55rem 0.75rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    font-size: 0.78rem;
+}
+
+.ds-system-highlight code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-weight: 700;
+    color: #0369a1;
+    word-break: break-all;
+}
+
+.ds-system-card-actions {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+.ds-system-card-actions .btn-ds-download-vigente,
+.ds-system-card-actions .btn-ds-download {
+    flex: 1;
+    justify-content: center;
+    padding: 0.48rem 0.85rem;
+    font-size: 0.8rem;
+}
+
+.btn-ds-outline {
+    background: #ffffff;
+    color: #334155;
+    border: 1px solid #cbd5e1;
+    border-radius: 0.5rem;
+    padding: 0.45rem 0.8rem;
+    font-size: 0.78rem;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    transition: all 0.15s ease;
+    white-space: nowrap;
+}
+
+.btn-ds-outline:hover {
+    background: #f8fafc;
+    border-color: #0284c7;
+    color: #0284c7;
+}
+
+/* Badges de tipo de arquivo e ações na linha */
+.ds-ext-pill {
+    font-size: 0.65rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    padding: 0.14rem 0.42rem;
+    border-radius: 4px;
+    letter-spacing: 0.04em;
+}
+
+.ds-ext-exe { background: #e0f2fe; color: #0369a1; }
+.ds-ext-pdf { background: #ffe4e6; color: #be123c; }
+.ds-ext-txt { background: #f1f5f9; color: #475569; }
+.ds-ext-zip { background: #ede9fe; color: #6d28d9; }
+.ds-ext-xls { background: #dcfce7; color: #15803d; }
+.ds-ext-dll { background: #fef3c7; color: #b45309; }
+
+.ds-row-actions {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    flex-wrap: nowrap;
+}
+
+.ds-subgrupo-header {
+    background: #f8fafc;
+    color: #334155;
+    font-weight: 800;
+    font-size: 0.74rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding: 0.55rem 1.1rem !important;
+    border-top: 1px solid #e2e8f0;
+}
+
+.ds-legacy-toggle {
+    margin-top: 1rem;
+    border: 1px dashed #cbd5e1;
+    border-radius: 0.75rem;
+    background: #f8fafc;
+    overflow: hidden;
+}
+
+.ds-legacy-toggle summary {
+    padding: 0.75rem 1.1rem;
+    cursor: pointer;
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: #475569;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    user-select: none;
+}
+
+.ds-legacy-toggle summary:hover {
+    color: #0f172a;
+    background: #f1f5f9;
+}
+
+.ds-offline-banner {
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    border-radius: 0.85rem;
+    padding: 1.25rem 1.5rem;
+    display: flex;
+    align-items: flex-start;
+    gap: 1rem;
+    color: #92400e;
+    font-size: 0.875rem;
+    line-height: 1.5;
+}
+
+.ds-offline-banner i {
+    font-size: 1.4rem;
+    color: #d97706;
+    margin-top: 0.1rem;
+}
+
+/* Modal Leitor Rápido de LEIAME / LERNOTAS */
+.ds-reader-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.55);
+    backdrop-filter: blur(3px);
+    z-index: 99999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1.25rem;
+}
+
+.ds-reader-modal {
+    background: #ffffff;
+    border-radius: 1rem;
+    width: 100%;
+    max-width: 920px;
+    max-height: 86vh;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+    overflow: hidden;
+}
+
+.ds-reader-header {
+    padding: 1rem 1.35rem;
+    border-bottom: 1px solid #e2e8f0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    background: #f8fafc;
+}
+
+.ds-reader-title {
+    font-size: 0.98rem;
+    font-weight: 800;
+    color: #0f172a;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.ds-reader-body {
+    padding: 1.2rem 1.4rem;
+    overflow: auto;
+    flex: 1;
+    background: #0f172a;
+    color: #e2e8f0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.8rem;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    word-break: break-word;
+    margin: 0;
+}
+
+

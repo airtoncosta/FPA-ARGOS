@@ -16,6 +16,7 @@ const { Logger, generateCorrelationId } = require('./lib/logger');
 const { AuditLogger } = require('./lib/audit-logger');
 const { shouldCompress, compressBuffer, createCompressionStream } = require('./lib/compression');
 const { SiasusSyncService } = require('./lib/siasus-sync-service');
+const { validateRemotePath, streamFile } = require('./lib/datasus-ftp-client');
 const { createCnesAuthorizer } = require('./lib/cnes-access-control');
 const { readPublishedSnapshotDetails } = require('./lib/cnes-snapshot-store');
 const { startCnesSyncScheduler, resolveCnesPython } = require('./lib/cnes-sync-scheduler');
@@ -1129,7 +1130,7 @@ const server = http.createServer(async (req, res) => {
         return;
     }
 
-    // 1.7. Rotas do Módulo Download Sistema (SIA/SUS - BPA & BDSIA)
+    // 1.7. Rotas do Módulo Download Sistema (SIA/SUS - Portal Completo + SIGTAP)
     if (pathname === '/api/siasus/versoes' && req.method === 'GET') {
         handleCors(res);
         const catalogo = globalSiasusSyncService.getCatalogo();
@@ -1139,17 +1140,96 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/siasus/sincronizar' && req.method === 'POST') {
         handleCors(res);
-        // Dispara varredura assíncrona no DATASUS
         globalSiasusSyncService.sync().then(resultado => {
-            globalLogger.info('siasus_sync_completed', resultado);
+            globalLogger.info('siasus_sync_completed', { sucesso: resultado.sucesso, origem: resultado.origem });
+            if (resultado && resultado.sucesso && resultado.catalogo) {
+                sendJsonResponse(req, res, 200, {
+                    success: true,
+                    message: 'Catálogo DATASUS/SIGTAP sincronizado com sucesso.',
+                    timestamp: new Date().toISOString(),
+                    catalogo: resultado.catalogo
+                });
+            } else {
+                sendJsonResponse(req, res, 202, {
+                    success: true,
+                    message: 'Sincronização com os servidores do DATASUS em andamento.',
+                    timestamp: new Date().toISOString(),
+                    catalogo: globalSiasusSyncService.getCatalogo()
+                });
+            }
         }).catch(err => {
             globalLogger.error('siasus_sync_failed', { erro: err.message });
+            sendJsonResponse(req, res, 502, { success: false, error: err.message });
         });
+        return;
+    }
 
-        sendJsonResponse(req, res, 202, {
-            success: true,
-            message: 'Sincronização com os servidores do DATASUS iniciada em segundo plano.',
-            timestamp: new Date().toISOString()
+    if (pathname === '/api/siasus/download' && req.method === 'GET') {
+        handleCors(res);
+        const dlQuery = new URLSearchParams(parsedUrl.query || '');
+        const rawPath = dlQuery.get('path') || '';
+        const mode = (dlQuery.get('mode') || 'download').toLowerCase();
+        let safePath;
+        try {
+            safePath = validateRemotePath(rawPath);
+        } catch (err) {
+            sendJsonResponse(req, res, 400, { success: false, error: err.message });
+            return;
+        }
+
+        const fileName = path.basename(safePath);
+        const isInline = mode === 'inline';
+        const isTxt = fileName.toLowerCase().endsWith('.txt');
+        const isPdf = fileName.toLowerCase().endsWith('.pdf');
+        const safeHeaderName = fileName.replace(/["\r\n]/g, '_');
+
+        // Em servidor local: streaming direto do FTP oficial sem limite de tamanho!
+        if (isTxt && isInline) {
+            const chunks = [];
+            streamFile(safePath, {
+                onData(chunk) { chunks.push(chunk); }
+            }, { timeoutMs: 30000 }).then(() => {
+                const utf8Buf = Buffer.from(Buffer.concat(chunks).toString('latin1'), 'utf8');
+                res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+                res.setHeader('Content-Disposition', `inline; filename="${safeHeaderName}"`);
+                res.setHeader('Content-Length', utf8Buf.length);
+                res.writeHead(200);
+                res.end(utf8Buf);
+            }).catch(err => {
+                if (!res.headersSent) {
+                    sendJsonResponse(req, res, 502, { success: false, error: err.message });
+                }
+            });
+            return;
+        }
+
+        let headersSent = false;
+        streamFile(safePath, {
+            onStart(meta) {
+                headersSent = true;
+                const ext = path.extname(fileName).toLowerCase();
+                const ct = isPdf ? 'application/pdf'
+                    : isTxt ? 'text/plain; charset=latin1'
+                    : ext === '.zip' ? 'application/zip'
+                    : ext === '.xls' ? 'application/vnd.ms-excel'
+                    : 'application/x-msdownload';
+                res.setHeader('Content-Type', ct);
+                res.setHeader('Content-Disposition', `${isInline ? 'inline' : 'attachment'}; filename="${safeHeaderName}"`);
+                if (meta && meta.size) res.setHeader('Content-Length', meta.size);
+                res.writeHead(200);
+            },
+            onData(chunk) {
+                res.write(chunk);
+            },
+            onEnd() {
+                res.end();
+            }
+        }, { timeoutMs: 60000 }).catch(err => {
+            if (!headersSent && !res.headersSent) {
+                sendJsonResponse(req, res, 502, { success: false, error: err.message });
+            } else {
+                try { res.end(); } catch (e) {}
+            }
         });
         return;
     }
