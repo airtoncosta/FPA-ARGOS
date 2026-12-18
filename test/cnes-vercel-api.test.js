@@ -128,7 +128,8 @@ test('sync-status Vercel exige token e retorna competência vigente do manifesto
 
     const authorized = createSyncStatusHandler({
         rootDir: root,
-        authorizeRequest: async () => ({ authorized: true })
+        authorizeRequest: async () => ({ authorized: true }),
+        fetchLatestWorkflowRun: async () => null
     });
     const okRes = await request(authorized, { url: '/api/cnes/sync-status', authorization: 'Bearer user-session' });
     assert.equal(okRes.status, 200);
@@ -165,4 +166,50 @@ test('vercel.json configura includeFiles cifrados e rewrites de assets e tabelas
     assert.ok(idxDatasusP134 >= 0 && idxDatasusP134 < idxCnesCatchAll);
     assert.ok(idxDatasusVinculos >= 0 && idxDatasusVinculos < idxCnesCatchAll);
     assert.ok(idxDatasusDt >= 0 && idxDatasusDt < idxCnesCatchAll);
+});
+
+test('sync-status Vercel retorna lastCheckAt real do GitHub Actions e degrada sem erro quando a consulta falha', async () => {
+    const root = createStoreRoot();
+    const encryptedDir = path.join(root, 'data', 'cnes-encrypted');
+    fs.mkdirSync(encryptedDir, { recursive: true });
+    fs.writeFileSync(path.join(encryptedDir, 'manifest.json'), JSON.stringify({
+        schema_version: 1,
+        scope: { municipality_ibge: '210120', uf: 'MA' },
+        active_competence: '202611',
+        competencies: {
+            '202611': {
+                status: 'published',
+                revision: 1,
+                published_at: '2026-12-18T14:00:00Z',
+                source: 'DATASUS_CNES_FULL_ZIP',
+                counts: { establishments: 118 },
+                coverage: { st: true, pf: true, services: true, habilitations: true, beds: true, equipment: true }
+            }
+        }
+    }));
+
+    const okHandler = createSyncStatusHandler({
+        rootDir: root,
+        authorizeRequest: async () => ({ authorized: true }),
+        fetchLatestWorkflowRun: async () => ({
+            checkedAt: '2026-12-18T15:30:04Z',
+            conclusion: 'success'
+        })
+    });
+    const okRes = await request(okHandler, { url: '/api/cnes/sync-status', authorization: 'Bearer user-session' });
+    assert.equal(okRes.status, 200);
+    assert.equal(okRes.json.lastCheckAt, '2026-12-18T15:30:04Z');
+    assert.equal(okRes.json.lastCheckConclusion, 'success');
+    assert.equal(okRes.json.lastPublishedAt, '2026-12-18T14:00:00Z');
+    assert.equal(okRes.json.sourceOrigin, 'DATASUS_CNES_FULL_ZIP');
+
+    const degradedHandler = createSyncStatusHandler({
+        rootDir: root,
+        authorizeRequest: async () => ({ authorized: true }),
+        fetchLatestWorkflowRun: async () => { throw new Error('GitHub API rate limit'); }
+    });
+    const degradedRes = await request(degradedHandler, { url: '/api/cnes/sync-status', authorization: 'Bearer user-session' });
+    assert.equal(degradedRes.status, 200);
+    assert.equal(degradedRes.json.lastCheckAt, null);
+    assert.equal(degradedRes.json.lastPublishedAt, '2026-12-18T14:00:00Z');
 });

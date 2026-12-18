@@ -143,3 +143,102 @@ test('keeps existing metadata unchanged when re-packaging identical source snaps
         assert.deepEqual(repacked, initial);
     });
 });
+
+test('reuses existing blob when only volatile sourceFiles transport metadata changes between FTP and S3', async () => {
+    await inTemporaryRepository(async root => {
+        fixture(root);
+        const auto = path.join(root, 'code_sandbox_light_git_fe61910d_1781185357', 'cnes_data', 'auto');
+        const manifestPath = path.join(auto, 'manifest.json');
+        const sourceManifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+        const snapPath = path.join(auto, sourceManifest.competencies['202608'].snapshot.path);
+        const snap = JSON.parse(fs.readFileSync(snapPath, 'utf8'));
+
+        // First package from DATASUS_FTP
+        snap.sourceFiles = {
+            ST: { filename: 'STMA2608.dbc', sha256: 'a'.repeat(64), size: 100, modified: '2026-09-15 08:44:00' },
+            PF: { filename: 'PFMA2608.dbc', sha256: 'b'.repeat(64), size: 200, modified: '2026-09-15 08:44:00' }
+        };
+        const ftpBytes = Buffer.from(JSON.stringify(snap));
+        fs.writeFileSync(snapPath, ftpBytes);
+        sourceManifest.competencies['202608'].snapshot.sha256 = crypto.createHash('sha256').update(ftpBytes).digest('hex');
+        fs.writeFileSync(manifestPath, JSON.stringify(sourceManifest));
+
+        const key = crypto.randomBytes(32).toString('hex');
+        const initial = packageSnapshots({ root, key });
+
+        // Now re-package with DATASUS_S3_MIRROR volatile transport fields (different modified + etag)
+        snap.sourceFiles = {
+            ST: { filename: 'STMA2608.dbc', sha256: 'a'.repeat(64), size: 100, modified: '2026-09-16T06:04:01.954Z', etag: 'etag-st' },
+            PF: { filename: 'PFMA2608.dbc', sha256: 'b'.repeat(64), size: 200, modified: '2026-09-16T06:03:00.731Z', etag: 'etag-pf' }
+        };
+        const s3Bytes = Buffer.from(JSON.stringify(snap));
+        fs.writeFileSync(snapPath, s3Bytes);
+        sourceManifest.competencies['202608'].source = 'DATASUS_S3_MIRROR';
+        sourceManifest.competencies['202608'].published_at = '2026-12-05T17:36:36Z';
+        sourceManifest.competencies['202608'].snapshot.sha256 = crypto.createHash('sha256').update(s3Bytes).digest('hex');
+        fs.writeFileSync(manifestPath, JSON.stringify(sourceManifest));
+
+        const repacked = packageSnapshots({ root, key });
+        assert.deepEqual(repacked, initial);
+
+        const filesInComp = fs.readdirSync(path.join(root, 'data', 'cnes-encrypted', 'snapshots', '202608'));
+        assert.equal(filesInComp.length, 1);
+    });
+});
+
+test('prunes unreferenced orphan .json.enc blobs after packaging', async () => {
+    await inTemporaryRepository(async root => {
+        fixture(root);
+        const key = crypto.randomBytes(32).toString('hex');
+        const initial = packageSnapshots({ root, key });
+
+        const compDir = path.join(root, 'data', 'cnes-encrypted', 'snapshots', '202608');
+        const orphanFile = path.join(compDir, 'rev-1-deadbeef.json.enc');
+        fs.writeFileSync(orphanFile, '{"orphan":true}');
+
+        const staleDir = path.join(root, 'data', 'cnes-encrypted', 'snapshots', '202501');
+        fs.mkdirSync(staleDir, { recursive: true });
+        fs.writeFileSync(path.join(staleDir, 'rev-1-old.json.enc'), '{"orphan":true}');
+
+        packageSnapshots({ root, key });
+
+        assert.equal(fs.existsSync(orphanFile), false, 'Orphan blob in active competence dir must be removed');
+        assert.equal(fs.existsSync(staleDir), false, 'Empty orphan competence dir must be removed');
+        const activeBlob = path.join(root, 'data', 'cnes-encrypted', initial.competencies['202608'].blob.path);
+        assert.equal(fs.existsSync(activeBlob), true, 'Referenced blob must remain intact');
+    });
+});
+
+test('persists non-PII source_meta for Full-ZIP entries without leaking PII', async () => {
+    await inTemporaryRepository(async root => {
+        fixture(root);
+        const auto = path.join(root, 'code_sandbox_light_git_fe61910d_1781185357', 'cnes_data', 'auto');
+        const manifestPath = path.join(auto, 'manifest.json');
+        const sourceManifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+        sourceManifest.competencies['202608'].source = 'DATASUS_CNES_FULL_ZIP';
+        sourceManifest.competencies['202608'].groups = {
+            FULL_ZIP: {
+                filename: 'BASE_DE_DADOS_CNES_202608.ZIP',
+                sha256: 'c'.repeat(64),
+                size: 751666022,
+                modified: '2026-12-18 09:31:00'
+            }
+        };
+        sourceManifest.competencies['202608'].coverage = {
+            st: true, pf: true, services: true, habilitations: true, beds: true, equipment: true
+        };
+        fs.writeFileSync(manifestPath, JSON.stringify(sourceManifest));
+
+        const key = crypto.randomBytes(32).toString('hex');
+        const packaged = packageSnapshots({ root, key });
+        assert.deepEqual(packaged.competencies['202608'].source_meta, {
+            FULL_ZIP: {
+                filename: 'BASE_DE_DADOS_CNES_202608.ZIP',
+                size: 751666022,
+                modified: '2026-12-18 09:31:00'
+            }
+        });
+        assert.equal(typeof packaged.competencies['202608'].blob.content_sha256, 'string');
+        assert.match(packaged.competencies['202608'].blob.content_sha256, /^[a-f0-9]{64}$/);
+    });
+});

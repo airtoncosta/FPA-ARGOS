@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import asyncio
 import copy
+import csv
+import ftplib
 import hashlib
 import json
 import os
@@ -15,6 +17,7 @@ import tempfile
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
@@ -23,8 +26,11 @@ from typing import Any, Callable, Iterable, Mapping, Sequence
 SCOPE_IBGE = "210120"
 SCOPE_UF = "MA"
 GROUPS = ("ST", "PF")
+FULL_ZIP_GROUP = "FULL_ZIP"
 SCHEMA_VERSION = 1
 DEFAULT_FTP_TIMEOUT_SECONDS = int(os.environ.get("CNES_FTP_TIMEOUT_SECONDS", "15"))
+DEFAULT_CNES_FTP_HOST = os.environ.get("CNES_FTP_HOST", "ftp.datasus.gov.br")
+DEFAULT_CNES_FTP_DIR = os.environ.get("CNES_FTP_FULL_DIR", "/cnes")
 DEFAULT_MIRROR_BASE_URL = os.environ.get(
     "CNES_MIRROR_BASE_URL",
     "https://datasus-ftp-mirror.nyc3.cdn.digitaloceanspaces.com",
@@ -34,6 +40,7 @@ HTTP_USER_AGENT = "FPA-ARGOS-CNES-Sync/4.0"
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_PRIVATE_ROOT = REPOSITORY_ROOT / "data" / "cnes"
 DEFAULT_PUBLIC_ROOT = REPOSITORY_ROOT / "code_sandbox_light_git_fe61910d_1781185357" / "cnes_data" / "auto"
+DEFAULT_ENCRYPTED_MANIFEST = REPOSITORY_ROOT / "data" / "cnes-encrypted" / "manifest.json"
 
 
 class SnapshotValidationError(ValueError):
@@ -284,9 +291,10 @@ def _atomic_write_json(path: Path, value: Any) -> None:
 
 def _source_groups(source_files: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
     groups: dict[str, dict[str, Any]] = {}
+    allowed_groups = set(GROUPS) | {FULL_ZIP_GROUP}
     for source in source_files:
         group = _as_text(source.get("group"), "group").upper()
-        if group not in GROUPS:
+        if group not in allowed_groups:
             continue
         if group in groups:
             raise SnapshotValidationError(f"mais de um arquivo {group} selecionado")
@@ -303,6 +311,8 @@ def _source_groups(source_files: Iterable[Mapping[str, Any]]) -> dict[str, dict[
         if etag:
             group_entry["etag"] = etag
         groups[group] = group_entry
+    if FULL_ZIP_GROUP in groups:
+        return {FULL_ZIP_GROUP: groups[FULL_ZIP_GROUP]}
     missing = [group for group in GROUPS if group not in groups]
     if missing:
         raise SnapshotValidationError(f"arquivos CNES obrigatórios ausentes: {', '.join(missing)}")
@@ -361,26 +371,45 @@ def _load_alias_overlay(public_root: Path | str | None) -> dict[str, list[str]]:
 
 
 def _public_snapshot(snapshot: Mapping[str, Any], aliases: Mapping[str, Sequence[str]] | None = None) -> dict[str, Any]:
-    """Produce the UI/BPA shape from a minimal ST/PF-only source.
+    """Produce the UI/BPA shape from validated official ST/PF or Full-ZIP sources.
 
-    The worker never fabricates demographic, address, CNPJ, CPF or professional
-    name fields.  Consumers can therefore distinguish absent ST/PF coverage from
-    real values carried by the official source.
+    The worker never fabricates demographic, address, CNPJ, CPF, Portaria 134, or
+    professional name fields. Consumers can therefore distinguish absent coverage
+    from real values carried by the official source.
     """
 
     establishments: dict[str, dict[str, Any]] = {}
     professional_names = {item["cns"]: item.get("name", "") for item in snapshot.get("professionals", [])}
+    is_full_zip = bool(snapshot.get("coverage", {}).get("habilitations") or snapshot.get("coverage", {}).get("services"))
     for item in snapshot["establishments"]:
         cnes = item["cnes"]
-        establishments[cnes] = {
+        est_entry: dict[str, Any] = {
             "coUnidade": f"{SCOPE_IBGE}{cnes}",
             "cnes": cnes,
             "nomeFantasia": item.get("name") or f"CNES {cnes}",
-            "nomeFantasiaOrigem": "ST" if item.get("name") else "identificador CNES",
+            "nomeFantasiaOrigem": "FULL_ZIP" if is_full_zip and item.get("name") else ("ST" if item.get("name") else "identificador CNES"),
             "tipoUnidadeCodigo": item.get("unit_type_code", ""),
             "tipoGestaoCodigo": item.get("management_code", ""),
             "profissionais": [],
         }
+        for src_key, dst_key in (
+            ("razao_social", "razaoSocial"),
+            ("unit_type_desc", "tipoUnidade"),
+            ("management_desc", "tipoGestao"),
+            ("address", "endereco"),
+            ("number", "numero"),
+            ("neighborhood", "bairro"),
+            ("cep", "cep"),
+            ("phone", "telefone"),
+            ("updated_at", "dtUltimaAtualizacao"),
+        ):
+            val = item.get(src_key)
+            if val:
+                est_entry[dst_key] = val
+        for collection_key in ("habilitacoes", "servicos", "leitos", "equipamentos"):
+            if collection_key in item:
+                est_entry[collection_key] = item[collection_key]
+        establishments[cnes] = est_entry
     for cnes, historic in (aliases or {}).items():
         establishment = establishments.get(str(cnes))
         if establishment is not None and historic:
@@ -393,23 +422,34 @@ def _public_snapshot(snapshot: Mapping[str, Any], aliases: Mapping[str, Sequence
         ambulatory = int(link["ambulatory_hours"])
         hospital = int(link["hospital_hours"])
         other = int(link["other_hours"])
-        establishment["profissionais"].append(
-            {
-                "businessKey": link["business_key"],
-                "linkIdentity": link["link_identity"],
-                "cns": link["cns"],
-                "cnsMaster": link["cns"],
-                "nome": professional_names.get(link["cns"], ""),
-                "cbo": link["cbo"],
-                "chAmb": ambulatory,
-                "chHosp": hospital,
-                "chOutros": other,
-                "chTotal": ambulatory + hospital + other,
-                "codigoVinculacao": link["relationship_code"],
-                "codigoVinculo": link["employment_code"],
-                "codigoSubVinculo": link["sub_employment_code"],
-            }
-        )
+        prof_entry: dict[str, Any] = {
+            "businessKey": link["business_key"],
+            "linkIdentity": link["link_identity"],
+            "cns": link["cns"],
+            "cnsMaster": link["cns"],
+            "nome": professional_names.get(link["cns"], ""),
+            "cbo": link["cbo"],
+            "chAmb": ambulatory,
+            "chHosp": hospital,
+            "chOutros": other,
+            "chTotal": ambulatory + hospital + other,
+            "codigoVinculacao": link["relationship_code"],
+            "codigoVinculo": link["employment_code"],
+            "codigoSubVinculo": link["sub_employment_code"],
+        }
+        for src_key, dst_key in (
+            ("ocupacao", "ocupacao"),
+            ("vinculacao", "vinculacao"),
+            ("tipo_vinculo", "tipoVinculo"),
+            ("subtipo", "subtipo"),
+            ("atendimento_sus", "atendimentoSus"),
+            ("dt_atribuicao", "dtAtribuicao"),
+            ("vinculo_fonte", "vinculoFonte"),
+        ):
+            val = link.get(src_key)
+            if val:
+                prof_entry[dst_key] = val
+        establishment["profissionais"].append(prof_entry)
     for establishment in establishments.values():
         establishment["profissionais"].sort(key=lambda professional: professional["businessKey"])
     competence = snapshot["competence"]
@@ -420,7 +460,7 @@ def _public_snapshot(snapshot: Mapping[str, Any], aliases: Mapping[str, Sequence
         "codigoIbge": SCOPE_IBGE,
         "competencia": competence,
         "versao": f"{competence[:4]}.{competence[4:]}",
-        "fonte": "DATASUS / CNES / grupos ST e PF",
+        "fonte": "DATASUS / CNES / Base Nacional Completa" if is_full_zip else "DATASUS / CNES / grupos ST e PF",
         "estabelecimentos": [establishments[cnes] for cnes in sorted(establishments)],
         "coverage": snapshot["coverage"],
         "counts": snapshot["counts"],
@@ -488,7 +528,7 @@ def publish_snapshot(
         raise SnapshotValidationError("quarentena presente; manifesto anterior foi preservado")
     manifest = _read_manifest(private_root)
     existing = manifest["competencies"].get(competence)
-    source_signature = {group: groups[group]["sha256"] for group in GROUPS}
+    source_signature = {group: groups[group]["sha256"] for group in sorted(groups)}
     if existing and existing.get("source_signature") == source_signature:
         if public_root is not None:
             existing_path = Path(existing["snapshot_path"])
@@ -978,7 +1018,607 @@ async def _reuse_or_download_selected(
         raise _PostAcquisitionValidationError(str(error)) from error
 
 
-async def _fetch_or_reuse_from_ftp(competence: str | None, private_root: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+def parse_ftp_dir_line(line: str) -> dict[str, Any] | None:
+    """Parse a DATASUS FTP `/cnes` directory line for BASE_DE_DADOS_CNES_AAAAMM.ZIP."""
+
+    text = str(line or "").strip()
+    if not text:
+        return None
+    # Windows/IIS style: 12-18-26  09:31AM            751666022 BASE_DE_DADOS_CNES_202611.ZIP
+    win_match = re.match(
+        r"^(?P<month>\d{2})-(?P<day>\d{2})-(?P<year>\d{2})\s+(?P<hour>\d{2}):(?P<minute>\d{2})(?P<ampm>AM|PM)\s+(?P<size>\d+)\s+(?P<name>.+)$",
+        text,
+        re.IGNORECASE,
+    )
+    if win_match:
+        name = win_match.group("name").strip()
+        comp_match = re.fullmatch(r"BASE_DE_DADOS_CNES_(\d{6})\.ZIP", name, re.IGNORECASE)
+        if not comp_match:
+            return None
+        comp = _competence(comp_match.group(1))
+        hour = int(win_match.group("hour"))
+        ampm = win_match.group("ampm").upper()
+        if ampm == "PM" and hour != 12:
+            hour += 12
+        elif ampm == "AM" and hour == 12:
+            hour = 0
+        modified = f"{2000 + int(win_match.group('year')):04d}-{int(win_match.group('month')):02d}-{int(win_match.group('day')):02d} {hour:02d}:{int(win_match.group('minute')):02d}:00"
+        return {
+            "competence": comp,
+            "name": name,
+            "group": FULL_ZIP_GROUP,
+            "state": SCOPE_UF,
+            "year": int(comp[:4]),
+            "month": int(comp[4:]),
+            "size": int(win_match.group("size")),
+            "modified": modified,
+            "source_origin": "DATASUS_CNES_FULL_ZIP",
+        }
+    # POSIX ls -l fallback
+    posix_match = re.match(
+        r"^\S+\s+\d+\s+\S+\s+\S+\s+(?P<size>\d+)\s+(?P<m1>\S+\s+\d+\s+\S+)\s+(?P<name>.+)$",
+        text,
+    )
+    if posix_match:
+        name = posix_match.group("name").strip()
+        comp_match = re.fullmatch(r"BASE_DE_DADOS_CNES_(\d{6})\.ZIP", name, re.IGNORECASE)
+        if not comp_match:
+            return None
+        comp = _competence(comp_match.group(1))
+        return {
+            "competence": comp,
+            "name": name,
+            "group": FULL_ZIP_GROUP,
+            "state": SCOPE_UF,
+            "year": int(comp[:4]),
+            "month": int(comp[4:]),
+            "size": int(posix_match.group("size")),
+            "modified": posix_match.group("m1").strip(),
+            "source_origin": "DATASUS_CNES_FULL_ZIP",
+        }
+    return None
+
+
+def select_full_zip_entry(entries: Iterable[Mapping[str, Any]], competence: str | None = None) -> dict[str, Any]:
+    """Select the requested or latest BASE_DE_DADOS_CNES_AAAAMM.ZIP entry."""
+
+    candidates: list[dict[str, Any]] = []
+    target = _competence(competence) if competence is not None else None
+    for entry in entries:
+        comp = _optional_text(entry.get("competence"))
+        if not re.fullmatch(r"\d{6}", comp):
+            continue
+        if target is not None and comp != target:
+            continue
+        candidates.append(dict(entry))
+    if not candidates:
+        label = f" para {target}" if target else ""
+        raise SnapshotValidationError(f"FTP /cnes sem BASE_DE_DADOS_CNES_AAAAMM.ZIP{label}")
+    return max(candidates, key=lambda item: (item["competence"], _optional_text(item.get("modified")), str(item.get("name", ""))))
+
+
+def discover_cnes_full_zip_from_ftp(competence: str | None = None) -> dict[str, Any]:
+    """Discover BASE_DE_DADOS_CNES_AAAAMM.ZIP on ftp.datasus.gov.br/cnes without downloading."""
+
+    ftp = ftplib.FTP(DEFAULT_CNES_FTP_HOST, timeout=DEFAULT_FTP_TIMEOUT_SECONDS)
+    try:
+        ftp.login()
+        ftp.cwd(DEFAULT_CNES_FTP_DIR)
+        lines: list[str] = []
+        ftp.dir(lines.append)
+        entries = [parsed for line in lines if (parsed := parse_ftp_dir_line(line)) is not None]
+        return select_full_zip_entry(entries, competence)
+    finally:
+        try:
+            ftp.quit()
+        except Exception:
+            ftp.close()
+
+
+def _download_full_zip_from_ftp(filename: str, destination: Path) -> None:
+    """Stream-download BASE_DE_DADOS_CNES_AAAAMM.ZIP from FTP /cnes to a temporary file."""
+
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    ftp = ftplib.FTP(DEFAULT_CNES_FTP_HOST, timeout=max(DEFAULT_FTP_TIMEOUT_SECONDS, 60))
+    try:
+        ftp.login()
+        ftp.cwd(DEFAULT_CNES_FTP_DIR)
+        with destination.open("wb") as handle:
+            ftp.retrbinary(f"RETR {filename}", handle.write, blocksize=262144)
+    except BaseException:
+        destination.unlink(missing_ok=True)
+        raise
+    finally:
+        try:
+            ftp.quit()
+        except Exception:
+            ftp.close()
+
+
+def _zip_member_name(zf: zipfile.ZipFile, prefix: str, competence: str) -> str | None:
+    expected = f"{prefix}{competence}.csv".lower()
+    for name in zf.namelist():
+        if name.rsplit("/", 1)[-1].lower() == expected:
+            return name
+    return None
+
+
+def _parse_csv_line(raw: bytes) -> list[str]:
+    return next(csv.reader([raw.decode("latin1", errors="replace")], delimiter=";"))
+
+
+def _read_zip_dict(zf: zipfile.ZipFile, prefix: str, competence: str, key_cols: Sequence[str], val_col: str) -> dict[tuple[str, ...], str]:
+    member = _zip_member_name(zf, prefix, competence)
+    if not member:
+        return {}
+    result: dict[tuple[str, ...], str] = {}
+    with zf.open(member) as handle:
+        header_raw = handle.readline()
+        if not header_raw:
+            return {}
+        header = [col.strip().strip('"') for col in _parse_csv_line(header_raw)]
+        try:
+            key_indices = [header.index(col) for col in key_cols]
+            val_idx = header.index(val_col)
+        except ValueError:
+            return {}
+        for raw in handle:
+            if not raw.strip():
+                continue
+            row = _parse_csv_line(raw)
+            if max(*key_indices, val_idx) >= len(row):
+                continue
+            key = tuple(row[idx].strip() for idx in key_indices)
+            result[key] = row[val_idx].strip()
+    return result
+
+
+def _int_or_zero(value: Any) -> int:
+    text = _optional_text(value)
+    if not text:
+        return 0
+    try:
+        return int(float(text.replace(",", ".")))
+    except ValueError:
+        return 0
+
+
+def normalize_full_zip(zip_path: Path | str, competence: str) -> dict[str, Any]:
+    """Stream-extract and normalize Bacabal (210120) full CNES tables from BASE_DE_DADOS_CNES_AAAAMM.ZIP."""
+
+    expected_competence = _competence(competence)
+    target_path = Path(zip_path)
+    if not target_path.is_file():
+        raise SnapshotValidationError(f"ZIP CNES não encontrado: {target_path}")
+
+    with zipfile.ZipFile(target_path, "r") as zf:
+        estab_member = _zip_member_name(zf, "tbEstabelecimento", expected_competence)
+        ch_member = _zip_member_name(zf, "tbCargaHorariaSus", expected_competence)
+        prof_member = _zip_member_name(zf, "tbDadosProfissionalSus", expected_competence)
+        if not estab_member or not ch_member or not prof_member:
+            raise SnapshotValidationError(f"ZIP CNES incompleto para {expected_competence}: tabelas obrigatórias ausentes")
+
+        dict_tipo_unid = _read_zip_dict(zf, "tbTipoUnidade", expected_competence, ("CO_TIPO_UNIDADE",), "DS_TIPO_UNIDADE")
+        dict_cbo = _read_zip_dict(zf, "tbAtividadeProfissional", expected_competence, ("CO_CBO",), "DS_ATIVIDADE_PROFISSIONAL")
+        dict_mod_vinc = _read_zip_dict(zf, "tbModVinculo", expected_competence, ("CD_VINCULACAO",), "DS_VINCULACAO")
+        dict_tp_vinc = _read_zip_dict(zf, "tbTpModVinculo", expected_competence, ("CD_VINCULACAO", "TP_VINCULO"), "DS_VINCULO")
+        dict_sub_vinc = _read_zip_dict(zf, "tbSubTpModVinculo", expected_competence, ("CD_VINCULACAO", "TP_VINCULO", "TP_SUBVINCULO"), "DS_SUBVINCULO")
+        dict_hab = _read_zip_dict(zf, "tbSubGruposHabilitacao", expected_competence, ("CO_CODIGO_GRUPO",), "NO_DESCRICAO_GRUPO")
+        dict_serv = _read_zip_dict(zf, "tbServicoEspecializado", expected_competence, ("CO_SERVICO_ESPECIALIZADO",), "DS_SERVICO_ESPECIALIZADO")
+        dict_class_serv = _read_zip_dict(zf, "tbClassificacaoServico", expected_competence, ("CO_SERVICO_ESPECIALIZADO", "CO_CLASSIFICACAO_SERVICO"), "DS_CLASSIFICACAO_SERVICO")
+        dict_leito = _read_zip_dict(zf, "tbLeito", expected_competence, ("CO_LEITO",), "DS_LEITO")
+        dict_equip = _read_zip_dict(zf, "tbEquipamento", expected_competence, ("CO_EQUIPAMENTO",), "DS_EQUIPAMENTO")
+
+        establishments: dict[str, dict[str, Any]] = {}
+        unit_to_cnes: dict[str, str] = {}
+        scope_bytes = SCOPE_IBGE.encode("ascii")
+
+        with zf.open(estab_member) as handle:
+            header = [col.strip().strip('"') for col in _parse_csv_line(handle.readline())]
+            idx = {name: i for i, name in enumerate(header)}
+            dt_col = next((c for c in header if "DT_ATUALIZACAO" in c and "ORIGEM" not in c), "")
+            if "CO_UNIDADE" not in idx or "CO_CNES" not in idx:
+                raise SnapshotValidationError("tbEstabelecimento sem CO_UNIDADE/CO_CNES")
+            for raw in handle:
+                if scope_bytes not in raw:
+                    continue
+                row = _parse_csv_line(raw)
+                def col(name: str) -> str:
+                    i = idx.get(name)
+                    return row[i].strip() if i is not None and i < len(row) else ""
+
+                co_unidade = col("CO_UNIDADE")
+                mun_gestor = col("CO_MUNICIPIO_GESTOR")[:6]
+                municipality = co_unidade[:6] if len(co_unidade) >= 6 and co_unidade[:6].isdigit() else mun_gestor
+                if municipality != SCOPE_IBGE:
+                    continue
+                if col("CO_MOTIVO_DESAB"):
+                    continue
+                cnes = _as_text(col("CO_CNES"), "CO_CNES", width=7)
+                tp_unid = col("TP_UNIDADE") or col("CO_TIPO_UNIDADE")
+                tp_unid_desc = dict_tipo_unid.get((tp_unid,), "")
+                tp_gestao = col("TP_GESTAO")
+                gestao_desc = {"E": "ESTADUAL", "D": "DUPLA", "M": "MUNICIPAL"}.get(tp_gestao.upper(), tp_gestao)
+                est_obj: dict[str, Any] = {
+                    "cnes": cnes,
+                    "municipality_ibge": SCOPE_IBGE,
+                    "name": col("NO_FANTASIA") or col("NO_RAZAO_SOCIAL"),
+                    "razao_social": col("NO_RAZAO_SOCIAL"),
+                    "unit_type_code": tp_unid,
+                    "unit_type_desc": f"{tp_unid} - {tp_unid_desc}" if tp_unid and tp_unid_desc else tp_unid_desc,
+                    "management_code": tp_gestao,
+                    "management_desc": gestao_desc,
+                    "address": col("NO_LOGRADOURO"),
+                    "number": col("NU_ENDERECO"),
+                    "neighborhood": col("NO_BAIRRO"),
+                    "cep": col("CO_CEP"),
+                    "phone": col("NU_TELEFONE"),
+                    "updated_at": col(dt_col) if dt_col else "",
+                    "habilitacoes": [],
+                    "servicos": [],
+                    "leitos": [],
+                    "equipamentos": [],
+                    "source_row_hash": _sha256({"co_unidade": co_unidade, "cnes": cnes, "name": col("NO_FANTASIA"), "tp_unid": tp_unid, "tp_gestao": tp_gestao}),
+                }
+                establishments[cnes] = est_obj
+                unit_to_cnes[co_unidade] = cnes
+
+        if not establishments:
+            raise SnapshotValidationError("ZIP CNES não contém estabelecimentos ativos de Bacabal (210120)")
+
+        raw_links: list[dict[str, Any]] = []
+        prof_ids: set[str] = set()
+        prefix_quoted = f'"{SCOPE_IBGE}'.encode("ascii")
+        prefix_plain = SCOPE_IBGE.encode("ascii")
+
+        with zf.open(ch_member) as handle:
+            header = [col.strip().strip('"') for col in _parse_csv_line(handle.readline())]
+            idx = {name: i for i, name in enumerate(header)}
+            dt_col = next((c for c in header if "DT_ATUALIZACAO" in c and "ORIGEM" not in c), "")
+            for req_col in ("CO_UNIDADE", "CO_PROFISSIONAL_SUS", "CO_CBO"):
+                if req_col not in idx:
+                    raise SnapshotValidationError(f"tbCargaHorariaSus sem coluna {req_col}")
+            for raw in handle:
+                if not (raw.startswith(prefix_quoted) or raw.startswith(prefix_plain)):
+                    continue
+                row = _parse_csv_line(raw)
+                def col(name: str) -> str:
+                    i = idx.get(name)
+                    return row[i].strip() if i is not None and i < len(row) else ""
+
+                co_unidade = col("CO_UNIDADE")
+                cnes = unit_to_cnes.get(co_unidade)
+                if not cnes:
+                    continue
+                prof_id = col("CO_PROFISSIONAL_SUS")
+                if not prof_id:
+                    continue
+                prof_ids.add(prof_id)
+                raw_links.append({
+                    "cnes": cnes,
+                    "prof_id": prof_id,
+                    "cbo": col("CO_CBO"),
+                    "sus_flag": col("TP_SUS_NAO_SUS").upper(),
+                    "ind_vinculacao": col("IND_VINCULACAO"),
+                    "ambulatory_hours": _int_or_zero(col("QT_CARGA_HORARIA_AMBULATORIAL")),
+                    "hospital_hours": _int_or_zero(col("QT_CARGA_HOR_HOSP_SUS")),
+                    "other_hours": _int_or_zero(col("QT_CARGA_HORARIA_OUTROS")),
+                    "dt_atribuicao": col(dt_col) if dt_col else "",
+                })
+
+        # Stream tbDadosProfissionalSus extracting ONLY CO_PROFISSIONAL_SUS, NO_PROFISSIONAL, CO_CNS (never CO_CPF!)
+        prof_details: dict[str, tuple[str, str]] = {}
+        with zf.open(prof_member) as handle:
+            header = [col.strip().strip('"') for col in _parse_csv_line(handle.readline())]
+            idx = {name: i for i, name in enumerate(header)}
+            i_id, i_name, i_cns = idx["CO_PROFISSIONAL_SUS"], idx["NO_PROFISSIONAL"], idx["CO_CNS"]
+            for raw in handle:
+                semi = raw.find(b";")
+                if semi <= 0:
+                    continue
+                token = raw[:semi].strip().strip(b'"').decode("latin1", errors="replace")
+                if token not in prof_ids:
+                    continue
+                row = _parse_csv_line(raw)
+                if max(i_id, i_name, i_cns) < len(row):
+                    prof_details[token] = (row[i_name].strip(), row[i_cns].strip())
+                    if len(prof_details) >= len(prof_ids):
+                        break
+
+        quarantine: list[dict[str, Any]] = []
+        professionals: dict[str, dict[str, Any]] = {}
+        links: dict[str, dict[str, Any]] = {}
+
+        for index, item in enumerate(raw_links):
+            try:
+                name, raw_cns = prof_details.get(item["prof_id"], ("", ""))
+                cns = _as_text(raw_cns, "CO_CNS", width=15)
+                if cns in {"0" * 15, "9" * 15}:
+                    raise SnapshotValidationError("CO_CNS ausente ou marcador inválido")
+                cbo = _as_text(item["cbo"], "CO_CBO", width=6)
+                ind = re.sub(r"\D", "", item["ind_vinculacao"]).zfill(6) if item["ind_vinculacao"] else ""
+                rel_code = ind[:2] if len(ind) >= 2 else ""
+                emp_code = ind[2:4] if len(ind) >= 4 else ""
+                sub_code = ind[4:6] if len(ind) >= 6 else ""
+                vinculacao_desc = dict_mod_vinc.get((rel_code,), "")
+                tipo_vinc_desc = dict_tp_vinc.get((rel_code, emp_code), "")
+                subtipo_desc = dict_sub_vinc.get((rel_code, emp_code, sub_code), "")
+                cbo_desc = dict_cbo.get((cbo,), "")
+                sus_flag = item["sus_flag"]
+                atendimento_sus = "SIM" if sus_flag == "S" else ("NÃO" if sus_flag == "N" else "")
+                link_identity = _sha256([item["cnes"], cns, cbo, rel_code, emp_code, sub_code, sus_flag])
+                business_key = _sha256([expected_competence, link_identity])
+                prior_prof = professionals.get(cns)
+                if prior_prof and name and prior_prof["name"] and prior_prof["name"] != name:
+                    raise SnapshotValidationError("nomes divergentes para o mesmo CNS")
+                link_obj: dict[str, Any] = {
+                    "business_key": business_key,
+                    "link_identity": link_identity,
+                    "cnes": item["cnes"],
+                    "cns": cns,
+                    "cbo": cbo,
+                    "ocupacao": f"{cbo} - {cbo_desc}" if cbo_desc else "",
+                    "relationship_code": rel_code,
+                    "employment_code": emp_code,
+                    "sub_employment_code": sub_code,
+                    "contract_flags": [sus_flag],
+                    "vinculacao": vinculacao_desc,
+                    "tipo_vinculo": tipo_vinc_desc,
+                    "subtipo": subtipo_desc,
+                    "atendimento_sus": atendimento_sus,
+                    "dt_atribuicao": item["dt_atribuicao"],
+                    "vinculo_fonte": "CNES_OFICIAL" if tipo_vinc_desc or vinculacao_desc else "",
+                    "ambulatory_hours": item["ambulatory_hours"],
+                    "hospital_hours": item["hospital_hours"],
+                    "other_hours": item["other_hours"],
+                    "source_row_hash": _sha256([item["cnes"], cns, cbo, ind, sus_flag, item["ambulatory_hours"], item["hospital_hours"], item["other_hours"]]),
+                }
+                prior_link = links.get(business_key)
+                if prior_link and any(prior_link[f] != link_obj[f] for f in ("ambulatory_hours", "hospital_hours", "other_hours")):
+                    raise SnapshotValidationError("vínculo duplicado com carga horária divergente")
+                links[business_key] = link_obj
+                professionals[cns] = {"cns": cns, "name": name or (prior_prof or {}).get("name", "")}
+            except SnapshotValidationError as error:
+                quarantine.append({"dataset": "FULL_ZIP_CH", "row": index, "reason": str(error), "row_hash": _sha256(item)})
+
+        if not links:
+            raise SnapshotValidationError("ZIP CNES não contém vínculos profissionais ativos de Bacabal (210120)")
+
+        # Related tables (habilitações, serviços, leitos, equipamentos)
+        has_hab = False
+        hab_member = _zip_member_name(zf, "rlEstabSipac", expected_competence)
+        if hab_member:
+            has_hab = True
+            with zf.open(hab_member) as handle:
+                header = [col.strip().strip('"') for col in _parse_csv_line(handle.readline())]
+                idx = {name: i for i, name in enumerate(header)}
+                for raw in handle:
+                    if not (raw.startswith(prefix_quoted) or raw.startswith(prefix_plain)):
+                        continue
+                    row = _parse_csv_line(raw)
+                    def col(name: str) -> str:
+                        i = idx.get(name)
+                        return row[i].strip() if i is not None and i < len(row) else ""
+                    cnes = unit_to_cnes.get(col("CO_UNIDADE"))
+                    if not cnes:
+                        continue
+                    cod = col("COD_SUB_GRUPO_HABILITACAO")
+                    establishments[cnes]["habilitacoes"].append({
+                        "codigo": cod,
+                        "descricao": dict_hab.get((cod,), ""),
+                        "competenciaInicio": col("CMTP_INICIO"),
+                        "competenciaFim": col("CMTP_FIM"),
+                        "leitos": _int_or_zero(col("NU_LEITOS")),
+                        "portaria": col("NO_PORTARIA"),
+                        "dataPortaria": col("DT_PORTARIA"),
+                        "tipo": col("TP_HABILITACAO"),
+                    })
+
+        has_serv = False
+        serv_member = _zip_member_name(zf, "rlEstabServClass", expected_competence)
+        if serv_member:
+            has_serv = True
+            with zf.open(serv_member) as handle:
+                header = [col.strip().strip('"') for col in _parse_csv_line(handle.readline())]
+                idx = {name: i for i, name in enumerate(header)}
+                for raw in handle:
+                    if not (raw.startswith(prefix_quoted) or raw.startswith(prefix_plain)):
+                        continue
+                    row = _parse_csv_line(raw)
+                    def col(name: str) -> str:
+                        i = idx.get(name)
+                        return row[i].strip() if i is not None and i < len(row) else ""
+                    cnes = unit_to_cnes.get(col("CO_UNIDADE"))
+                    if not cnes:
+                        continue
+                    cod_s = col("CO_SERVICO")
+                    cod_c = col("CO_CLASSIFICACAO")
+                    establishments[cnes]["servicos"].append({
+                        "codigoServico": cod_s,
+                        "descricaoServico": dict_serv.get((cod_s,), ""),
+                        "codigoClassificacao": cod_c,
+                        "descricaoClassificacao": dict_class_serv.get((cod_s, cod_c), ""),
+                        "ambulatorialSus": col("CO_AMBULATORIAL_SUS") == "1",
+                        "hospitalarSus": col("CO_HOSPITALAR_SUS") == "1",
+                    })
+
+        has_beds = False
+        leito_member = _zip_member_name(zf, "rlEstabComplementar", expected_competence)
+        if leito_member:
+            has_beds = True
+            with zf.open(leito_member) as handle:
+                header = [col.strip().strip('"') for col in _parse_csv_line(handle.readline())]
+                idx = {name: i for i, name in enumerate(header)}
+                for raw in handle:
+                    if not (raw.startswith(prefix_quoted) or raw.startswith(prefix_plain)):
+                        continue
+                    row = _parse_csv_line(raw)
+                    def col(name: str) -> str:
+                        i = idx.get(name)
+                        return row[i].strip() if i is not None and i < len(row) else ""
+                    cnes = unit_to_cnes.get(col("CO_UNIDADE"))
+                    if not cnes:
+                        continue
+                    cod_l = col("CO_LEITO")
+                    establishments[cnes]["leitos"].append({
+                        "codigo": cod_l,
+                        "descricao": dict_leito.get((cod_l,), ""),
+                        "tipo": col("CO_TIPO_LEITO"),
+                        "existentes": _int_or_zero(col("QT_EXIST")),
+                        "contratados": _int_or_zero(col("QT_CONTR")),
+                        "sus": _int_or_zero(col("QT_SUS")),
+                    })
+
+        has_equip = False
+        equip_member = _zip_member_name(zf, "rlEstabEquipamento", expected_competence)
+        if equip_member:
+            has_equip = True
+            with zf.open(equip_member) as handle:
+                header = [col.strip().strip('"') for col in _parse_csv_line(handle.readline())]
+                idx = {name: i for i, name in enumerate(header)}
+                for raw in handle:
+                    if not (raw.startswith(prefix_quoted) or raw.startswith(prefix_plain)):
+                        continue
+                    row = _parse_csv_line(raw)
+                    def col(name: str) -> str:
+                        i = idx.get(name)
+                        return row[i].strip() if i is not None and i < len(row) else ""
+                    cnes = unit_to_cnes.get(col("CO_UNIDADE"))
+                    if not cnes:
+                        continue
+                    cod_e = col("CO_EQUIPAMENTO")
+                    establishments[cnes]["equipamentos"].append({
+                        "codigo": cod_e,
+                        "descricao": dict_equip.get((cod_e,), ""),
+                        "tipo": col("CO_TIPO_EQUIPAMENTO"),
+                        "existentes": _int_or_zero(col("QT_EXISTENTE")),
+                        "emUso": _int_or_zero(col("QT_USO")),
+                        "sus": _int_or_zero(col("QT_SUS")),
+                    })
+
+        for est in establishments.values():
+            est["habilitacoes"].sort(key=lambda x: (x["codigo"], x["competenciaInicio"], x["portaria"]))
+            est["servicos"].sort(key=lambda x: (x["codigoServico"], x["codigoClassificacao"]))
+            est["leitos"].sort(key=lambda x: (x["codigo"], x["tipo"]))
+            est["equipamentos"].sort(key=lambda x: (x["codigo"], x["tipo"]))
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "scope": {"municipality_ibge": SCOPE_IBGE, "uf": SCOPE_UF},
+        "competence": expected_competence,
+        "establishments": [establishments[key] for key in sorted(establishments)],
+        "professionals": [professionals[key] for key in sorted(professionals)],
+        "professional_links": [links[key] for key in sorted(links)],
+        "quarantine": quarantine,
+        "coverage": {
+            "st": True,
+            "pf": True,
+            "services": has_serv,
+            "habilitations": has_hab,
+            "beds": has_beds,
+            "equipment": has_equip,
+        },
+        "counts": {
+            "establishments": len(establishments),
+            "professionals": len(professionals),
+            "professional_links": len(links),
+            "quarantined": len(quarantine),
+        },
+    }
+
+
+def _encrypted_manifest_matches_full_zip(zip_entry: Mapping[str, Any], encrypted_manifest_path: Path | None = None) -> dict[str, Any] | None:
+    """Return existing encrypted manifest record if Full-ZIP competence and metadata are already published."""
+
+    manifest_path = encrypted_manifest_path or DEFAULT_ENCRYPTED_MANIFEST
+    if not manifest_path.is_file():
+        return None
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if manifest.get("schema_version") != SCHEMA_VERSION or manifest.get("scope", {}).get("municipality_ibge") != SCOPE_IBGE:
+        return None
+    comp = _optional_text(zip_entry.get("competence"))
+    entry = (manifest.get("competencies") or {}).get(comp)
+    if not isinstance(entry, Mapping) or entry.get("status") != "published":
+        return None
+    coverage = entry.get("coverage") or {}
+    if not (coverage.get("st") and coverage.get("pf") and coverage.get("habilitations")):
+        return None
+    stored_meta = (entry.get("source_meta") or {}).get(FULL_ZIP_GROUP)
+    if not isinstance(stored_meta, Mapping):
+        return None
+    if str(stored_meta.get("filename")) != str(zip_entry.get("name")):
+        return None
+    if zip_entry.get("size") is None or stored_meta.get("size") != zip_entry.get("size"):
+        return None
+    if _normalize_modified(stored_meta.get("modified")) != _normalize_modified(zip_entry.get("modified")):
+        return None
+    return dict(entry)
+
+
+def _fetch_or_reuse_from_full_zip(competence: str | None, private_root: Path) -> tuple[dict[str, Any] | None, list[dict[str, Any]], dict[str, Any] | None]:
+    """Discover and stream-extract BASE_DE_DADOS_CNES_AAAAMM.ZIP, reusing cached or encrypted snapshots when unchanged."""
+
+    zip_entry = discover_cnes_full_zip_from_ftp(competence)
+    target = zip_entry["competence"]
+
+    # 1. Check local private manifest first
+    existing = _read_manifest(private_root).get("competencies", {}).get(target)
+    if existing and (existing.get("coverage") or {}).get("habilitations") and _metadata_matches_existing(existing, [zip_entry]):
+        snapshot_path = Path(existing["snapshot_path"])
+        if snapshot_path.is_file():
+            snapshot = json.loads(snapshot_path.read_text(encoding="utf-8"))
+            sources = [{"group": group, **details} for group, details in existing["groups"].items()]
+            return snapshot, sources, None
+
+    # 2. Stateless CI skip check against versioned encrypted manifest
+    enc_match = _encrypted_manifest_matches_full_zip(zip_entry)
+    if enc_match is not None:
+        return None, [], {
+            "status": "unchanged",
+            "competence": target,
+            "revision": enc_match.get("revision", 1),
+            "source": enc_match.get("source", "DATASUS_CNES_FULL_ZIP"),
+            "skipped_via": "encrypted_manifest",
+        }
+
+    # 3. Download ZIP to temporary staging, hash, stream-extract, and always discard raw ZIP
+    run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    staging_dir = private_root / "staging" / f"fullzip-{run_id}"
+    zip_path = staging_dir / str(zip_entry["name"])
+    try:
+        _download_full_zip_from_ftp(str(zip_entry["name"]), zip_path)
+        digest = _file_digest(zip_path)
+        file_size = zip_path.stat().st_size
+        try:
+            snapshot = normalize_full_zip(zip_path, target)
+        except SnapshotValidationError as error:
+            raise _PostAcquisitionValidationError(str(error)) from error
+        sources = [{
+            "group": FULL_ZIP_GROUP,
+            "filename": str(zip_entry["name"]),
+            "sha256": digest,
+            "size": file_size,
+            "modified": _optional_text(zip_entry.get("modified")),
+        }]
+        return snapshot, sources, None
+    finally:
+        shutil.rmtree(staging_dir, ignore_errors=True)
+
+
+async def _fetch_or_reuse_from_ftp(competence: str | None, private_root: Path) -> tuple[Any, ...]:
+    try:
+        snapshot, sources, skip_result = await asyncio.to_thread(_fetch_or_reuse_from_full_zip, competence, private_root)
+        if skip_result is not None:
+            return None, [], "DATASUS_CNES_FULL_ZIP", skip_result
+        return snapshot, sources, "DATASUS_CNES_FULL_ZIP"
+    except _PostAcquisitionValidationError:
+        raise
+    except Exception:
+        pass
+
     _configure_pysus_cache(private_root)
     try:
         from pysus.api.ftp.client import FTP
@@ -1000,10 +1640,14 @@ async def _fetch_or_reuse_from_ftp(competence: str | None, private_root: Path) -
 async def _fetch_or_reuse_from_source(
     competence: str | None,
     private_root: Path,
-) -> tuple[dict[str, Any], list[dict[str, Any]], str]:
+) -> tuple[dict[str, Any] | None, list[dict[str, Any]], str, dict[str, Any] | None]:
     try:
-        snapshot, sources = await _fetch_or_reuse_from_ftp(competence, private_root)
-        return snapshot, sources, "DATASUS_FTP"
+        ftp_result = await _fetch_or_reuse_from_ftp(competence, private_root)
+        if len(ftp_result) == 4:
+            return ftp_result[0], ftp_result[1], ftp_result[2], ftp_result[3]
+        if len(ftp_result) == 3:
+            return ftp_result[0], ftp_result[1], ftp_result[2], None
+        return ftp_result[0], ftp_result[1], "DATASUS_FTP", None
     except _PostAcquisitionValidationError:
         raise
     except Exception as ftp_err:
@@ -1023,11 +1667,14 @@ async def _fetch_or_reuse_from_source(
             raise
         except Exception as mirror_err:
             raise RuntimeError(f"Falha no FTP DATASUS ({ftp_err}) e no download do espelho S3 ({mirror_err})") from mirror_err
-        return snapshot, sources, "DATASUS_S3_MIRROR"
+        return snapshot, sources, "DATASUS_S3_MIRROR", None
 
 
 def sync_competence(competence: str | None, private_root: Path, public_root: Path | None) -> dict[str, Any]:
-    snapshot, sources, source_origin = asyncio.run(_fetch_or_reuse_from_source(competence, private_root))
+    snapshot, sources, source_origin, skip_result = asyncio.run(_fetch_or_reuse_from_source(competence, private_root))
+    if skip_result is not None:
+        return skip_result
+    assert snapshot is not None
     result = publish_snapshot(snapshot, sources, private_root, public_root, source=source_origin)
     return {**result, "competence": snapshot["competence"], "source": source_origin}
 

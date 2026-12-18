@@ -3,6 +3,7 @@ import json
 import sys
 import tempfile
 import unittest
+import zipfile
 from unittest import mock
 from pathlib import Path
 
@@ -625,6 +626,194 @@ class MirrorFallbackTests(unittest.TestCase):
                     self.assertEqual(second["status"], "unchanged")
                     self.assertEqual(second["competence"], COMPETENCE)
                     self.assertEqual(second["source"], "DATASUS_S3_MIRROR")
+
+
+class FullZipIngestionTests(unittest.TestCase):
+    def _build_synthetic_full_zip(self, zip_path: Path, comp: str = "202611") -> Path:
+        csv_files = {
+            f"tbTipoUnidade{comp}.csv": (
+                '"CO_TIPO_UNIDADE";"DS_TIPO_UNIDADE"\n'
+                '"02";"CENTRO DE SAUDE/UNIDADE BASICA"\n'
+            ),
+            f"tbAtividadeProfissional{comp}.csv": (
+                '"CO_CBO";"DS_ATIVIDADE_PROFISSIONAL";"TP_CLASSIFICACAO_PROFISSIONAL";"TP_CBO_SAUDE";"ST_CBO_REGULAMENTADO";"NO_ANO_CMPT"\n'
+                '"223505";"ENFERMEIRO";"01";"S";"S";"2026"\n'
+            ),
+            f"tbModVinculo{comp}.csv": (
+                '"CD_VINCULACAO";"DS_VINCULACAO"\n'
+                '"01";"VINCULO EMPREGATICIO"\n'
+            ),
+            f"tbTpModVinculo{comp}.csv": (
+                '"CD_VINCULACAO";"TP_VINCULO";"DS_VINCULO"\n'
+                '"01";"01";"ESTATUTARIO EFETIVO"\n'
+            ),
+            f"tbSubTpModVinculo{comp}.csv": (
+                '"CD_VINCULACAO";"TP_VINCULO";"TP_SUBVINCULO";"DS_SUBVINCULO";"TP_CATEGORIA";"DS_CONCEITO"\n'
+                '"01";"01";"00";"NAO SE APLICA";"3";""\n'
+            ),
+            f"tbSubGruposHabilitacao{comp}.csv": (
+                '"CO_CODIGO_GRUPO";"NO_DESCRICAO_GRUPO";"TP_ORIGEM";"TP_HABILITACAO"\n'
+                '"7111";"UNIDADE DE PRONTO ATENDIMENTO";"M";"C"\n'
+            ),
+            f"tbServicoEspecializado{comp}.csv": (
+                '"CO_SERVICO_ESPECIALIZADO";"DS_SERVICO_ESPECIALIZADO"\n'
+                '"114";"SERVICO DE ATENCAO PRIMARIA"\n'
+            ),
+            f"tbClassificacaoServico{comp}.csv": (
+                '"CO_CLASSIFICACAO_SERVICO";"CO_SERVICO_ESPECIALIZADO";"DS_CLASSIFICACAO_SERVICO"\n'
+                '"001";"114";"SAUDE DA FAMILIA"\n'
+            ),
+            f"tbLeito{comp}.csv": (
+                '"CO_LEITO";"DS_LEITO";"TP_LEITO"\n'
+                '"33";"CLINICA GERAL";"2"\n'
+            ),
+            f"tbEquipamento{comp}.csv": (
+                '"CO_EQUIPAMENTO";"CO_TIPO_EQUIPAMENTO";"DS_EQUIPAMENTO";"NU_RENEM"\n'
+                '"01";"1";"APARELHO DE RAIO X";"12345"\n'
+            ),
+            f"tbEstabelecimento{comp}.csv": (
+                '"CO_UNIDADE";"CO_CNES";"NO_RAZAO_SOCIAL";"NO_FANTASIA";"NO_LOGRADOURO";"NU_ENDERECO";"NO_BAIRRO";"CO_CEP";"NU_TELEFONE";"TP_UNIDADE";"CO_MUNICIPIO_GESTOR";"TO_CHAR(DT_ATUALIZACAO,\'DD/MM/YYYY\')";"CO_MOTIVO_DESAB";"TP_GESTAO"\n'
+                '"2101200123456";"0123456";"MUNICIPIO DE BACABAL";"UBS CENTRO";"RUA PRINCIPAL";"100";"CENTRO";"65700000";"9936210000";"02";"210120";"10/11/2026";"";"M"\n'
+                '"2101209999999";"9999999";"MUNICIPIO DE BACABAL";"UBS DESATIVADA";"RUA VELHA";"1";"CENTRO";"65700000";"";"02";"210120";"10/11/2026";"01";"M"\n'
+                '"2101210123456";"0123456";"OUTRO MUNICIPIO";"UBS OUTRA";"RUA X";"2";"CENTRO";"65700000";"";"02";"210121";"10/11/2026";"";"M"\n'
+            ),
+            f"tbCargaHorariaSus{comp}.csv": (
+                '"CO_UNIDADE";"CO_PROFISSIONAL_SUS";"CO_CBO";"TP_SUS_NAO_SUS";"IND_VINCULACAO";"QT_CARGA_HORARIA_AMBULATORIAL";"TO_CHAR(A.DT_ATUALIZACAO,\'DD/MM/YYYY\')";"QT_CARGA_HORARIA_OUTROS";"QT_CARGA_HOR_HOSP_SUS"\n'
+                '"2101200123456";"PROF001";"223505";"S";"010100";"40";"15/03/2024";"0";"0"\n'
+                '"2101209999999";"PROF002";"223505";"S";"010100";"40";"15/03/2024";"0";"0"\n'
+            ),
+            f"tbDadosProfissionalSus{comp}.csv": (
+                '"CO_PROFISSIONAL_SUS";"CO_CPF";"NO_PROFISSIONAL";"CO_CNS"\n'
+                '"PROF001";"123.456.789-00";"MARIA SILVA";"700000000000001"\n'
+                '"PROF002";"999.888.777-66";"JOAO INATIVO";"700000000000002"\n'
+            ),
+            f"rlEstabSipac{comp}.csv": (
+                '"CO_UNIDADE";"COD_SUB_GRUPO_HABILITACAO";"CMTP_INICIO";"CMTP_FIM";"NU_LEITOS";"NO_PORTARIA";"TP_HABILITACAO";"DT_PORTARIA"\n'
+                '"2101200123456";"7111";"012024";"999999";"";"PORTARIA 635";"C";"28/01/2024"\n'
+            ),
+            f"rlEstabServClass{comp}.csv": (
+                '"CO_UNIDADE";"CO_SERVICO";"CO_CLASSIFICACAO";"CO_AMBULATORIAL_SUS";"CO_HOSPITALAR_SUS"\n'
+                '"2101200123456";"114";"001";"1";"2"\n'
+            ),
+            f"rlEstabComplementar{comp}.csv": (
+                '"CO_UNIDADE";"CO_LEITO";"CO_TIPO_LEITO";"QT_EXIST";"QT_CONTR";"QT_SUS"\n'
+                '"2101200123456";"33";"2 ";"10";"0";"10"\n'
+            ),
+            f"rlEstabEquipamento{comp}.csv": (
+                '"CO_UNIDADE";"CO_EQUIPAMENTO";"CO_TIPO_EQUIPAMENTO";"QT_EXISTENTE";"QT_USO";"TP_SUS";"QT_SUS"\n'
+                '"2101200123456";"01";"1 ";"2";"2";"1";"2"\n'
+            ),
+        }
+        with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for name, content in csv_files.items():
+                zf.writestr(name, content.encode("latin1"))
+        return zip_path
+
+    def test_parses_ftp_dir_line_and_selects_latest_full_zip(self):
+        from cnes_sync import parse_ftp_dir_line, select_full_zip_entry
+
+        lines = [
+            "11-15-26  10:53AM            748026296 BASE_DE_DADOS_CNES_202610.ZIP",
+            "12-18-26  09:31AM            751666022 BASE_DE_DADOS_CNES_202611.ZIP",
+            "12-18-26  11:13AM                23127 CNES_NOTIF_202611.ZIP",
+        ]
+        entries = [entry for line in lines if (entry := parse_ftp_dir_line(line))]
+        selected = select_full_zip_entry(entries)
+        self.assertEqual(selected["competence"], "202611")
+        self.assertEqual(selected["name"], "BASE_DE_DADOS_CNES_202611.ZIP")
+        self.assertEqual(selected["size"], 751666022)
+        self.assertEqual(selected["modified"], "2026-12-18 09:31:00")
+        self.assertEqual(selected["source_origin"], "DATASUS_CNES_FULL_ZIP")
+
+    def test_normalizes_full_zip_streaming_without_cpf_or_inferred_p134_and_publishes(self):
+        from cnes_sync import normalize_full_zip
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            zip_path = self._build_synthetic_full_zip(root / "BASE_DE_DADOS_CNES_202611.ZIP", "202611")
+            snapshot = normalize_full_zip(zip_path, "202611")
+
+            self.assertEqual(snapshot["competence"], "202611")
+            self.assertEqual(snapshot["counts"]["establishments"], 1)
+            self.assertEqual(snapshot["counts"]["professionals"], 1)
+            self.assertEqual(snapshot["counts"]["professional_links"], 1)
+            self.assertEqual(snapshot["counts"]["quarantined"], 0)
+            self.assertEqual(
+                snapshot["coverage"],
+                {"st": True, "pf": True, "services": True, "habilitations": True, "beds": True, "equipment": True},
+            )
+            self.assertNotIn("123.456.789-00", json.dumps(snapshot))
+
+            source_files = [{
+                "group": "FULL_ZIP",
+                "filename": "BASE_DE_DADOS_CNES_202611.ZIP",
+                "sha256": "a" * 64,
+                "size": zip_path.stat().st_size,
+                "modified": "2026-12-18 09:31:00",
+            }]
+            pub_root = root / "public"
+            res = publish_snapshot(snapshot, source_files, root / "private", pub_root, source="DATASUS_CNES_FULL_ZIP")
+            self.assertEqual(res["status"], "published")
+
+            pub_manifest = json.loads((pub_root / "manifest.json").read_text(encoding="utf-8"))
+            pub_snap = json.loads((pub_root / pub_manifest["competencies"]["202611"]["snapshot"]["path"]).read_text(encoding="utf-8"))
+            self.assertNotIn("123.456.789-00", json.dumps(pub_snap))
+            est = pub_snap["estabelecimentos"][0]
+            self.assertEqual(est["cnes"], "0123456")
+            self.assertEqual(est["razaoSocial"], "MUNICIPIO DE BACABAL")
+            self.assertEqual(len(est["habilitacoes"]), 1)
+            self.assertEqual(est["habilitacoes"][0]["codigo"], "7111")
+            self.assertEqual(len(est["servicos"]), 1)
+            self.assertEqual(len(est["leitos"]), 1)
+            self.assertEqual(len(est["equipamentos"]), 1)
+            prof = est["profissionais"][0]
+            self.assertEqual(prof["tipoVinculo"], "ESTATUTARIO EFETIVO")
+            self.assertEqual(prof["vinculacao"], "VINCULO EMPREGATICIO")
+            self.assertEqual(prof["dtAtribuicao"], "15/03/2024")
+            self.assertEqual(prof["atendimentoSus"], "SIM")
+            self.assertEqual(prof["vinculoFonte"], "CNES_OFICIAL")
+            self.assertNotIn("portaria134", prof)
+            self.assertNotIn("portaria134Fonte", prof)
+
+    def test_stateless_ci_skips_full_zip_download_when_encrypted_manifest_matches(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            enc_manifest_path = root / "encrypted" / "manifest.json"
+            enc_manifest_path.parent.mkdir(parents=True, exist_ok=True)
+            enc_manifest_path.write_text(json.dumps({
+                "schema_version": 1,
+                "scope": {"municipality_ibge": "210120", "uf": "MA"},
+                "active_competence": "202611",
+                "competencies": {
+                    "202611": {
+                        "status": "published",
+                        "revision": 1,
+                        "source": "DATASUS_CNES_FULL_ZIP",
+                        "coverage": {"st": True, "pf": True, "services": True, "habilitations": True, "beds": True, "equipment": True},
+                        "source_meta": {
+                            "FULL_ZIP": {
+                                "filename": "BASE_DE_DADOS_CNES_202611.ZIP",
+                                "size": 751666022,
+                                "modified": "2026-12-18 09:31:00",
+                            }
+                        },
+                    }
+                },
+            }), encoding="utf-8")
+            zip_entry = {
+                "competence": "202611",
+                "name": "BASE_DE_DADOS_CNES_202611.ZIP",
+                "size": 751666022,
+                "modified": "2026-12-18 09:31:00",
+                "source_origin": "DATASUS_CNES_FULL_ZIP",
+            }
+            with mock.patch("cnes_sync.discover_cnes_full_zip_from_ftp", return_value=zip_entry):
+                with mock.patch("cnes_sync._download_full_zip_from_ftp", side_effect=AssertionError("must not download unchanged ZIP")):
+                    with mock.patch("cnes_sync.DEFAULT_ENCRYPTED_MANIFEST", enc_manifest_path):
+                        result = sync_competence(None, root / "private", root / "public")
+                        self.assertEqual(result["status"], "unchanged")
+                        self.assertEqual(result["competence"], "202611")
+                        self.assertEqual(result["source"], "DATASUS_CNES_FULL_ZIP")
 
 
 if __name__ == "__main__":

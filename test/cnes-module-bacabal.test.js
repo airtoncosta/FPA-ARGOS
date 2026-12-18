@@ -507,4 +507,117 @@ test('aba Rede de Estabelecimentos remove Consulta Profissional e filtra estabel
     assert.match(listContainer.innerHTML, /UBS CENTRO DE SAUDE SAO JOSE/);
 });
 
+test('modal de competências exibe Última checagem e Última publicação quando ambas existem no modo ci_scheduled', async () => {
+    const view = { innerHTML: '' };
+    const payload = published('202611', 40, [{ codigo: '202611', label: '11/2026', vigente: true }]);
+    payload.coverage = { st: true, pf: true, services: true, habilitations: true, beds: true, equipment: true };
+    const context = {
+        window: { MUNICIPIOS_BR: { MA: ['BACABAL'] } },
+        document: { getElementById: id => id === 'viewCnes' ? view : null },
+        localStorage: { getItem: () => null, setItem: () => {} },
+        console,
+        setTimeout: fn => { fn(); return 1; },
+        clearTimeout: () => {},
+        fetch: async url => {
+            if (url.startsWith('/api/cnes/sync-status')) {
+                return {
+                    ok: true,
+                    json: async () => ({
+                        activeCompetence: '202611',
+                        mode: 'ci_scheduled',
+                        schedulerEnabled: true,
+                        sourceOrigin: 'DATASUS_CNES_FULL_ZIP',
+                        lastCheckAt: '2026-12-18T15:30:04Z',
+                        lastCheckConclusion: 'success',
+                        lastPublishedAt: '2026-12-18T14:00:00Z'
+                    })
+                };
+            }
+            return { ok: true, json: async () => payload };
+        }
+    };
+    vm.runInNewContext(p134Source, context);
+    vm.runInNewContext(diffSource, context);
+    vm.runInNewContext(moduleSource, context);
+
+    await context.window.CnesModule.carregarDados();
+    context.window.CnesModule.abrirModalCompetencia();
+
+    assert.match(view.innerHTML, /Última checagem:/);
+    assert.match(view.innerHTML, /Última publicação:/);
+    assert.match(view.innerHTML, /DATASUS_CNES_FULL_ZIP/);
+});
+
+test('prioriza vínculo oficial inline do snapshot Full-ZIP sobre mapa estático legado e não baixa JSONs pesados de setembro', async () => {
+    const fetchedUrls = [];
+    const view = { innerHTML: '' };
+    const payload = {
+        source_type: 'published_snapshot',
+        codigoIbge: '210120',
+        competencia: '202611',
+        competenciaPadrao: '202611',
+        competencias: [{ codigo: '202611', label: '11/2026', vigente: true }],
+        coverage: { st: true, pf: true, services: true, habilitations: true, beds: true, equipment: true },
+        estabelecimentos: [{
+            cnes: '0123456',
+            nomeFantasia: 'UBS CENTRO',
+            profissionais: [{
+                linkIdentity: 'link-1',
+                cns: '700000000000001',
+                cbo: '223505',
+                nome: 'ANA OFICIAL',
+                chAmb: 40,
+                chTotal: 40,
+                vinculacao: 'VINCULO EMPREGATICIO',
+                tipoVinculo: 'ESTATUTARIO EFETIVO',
+                subtipo: 'NAO SE APLICA',
+                dtAtribuicao: '15/11/2026',
+                vinculoFonte: 'CNES_OFICIAL'
+            }]
+        }]
+    };
+    const context = {
+        window: {
+            MUNICIPIOS_BR: { MA: ['BACABAL'] },
+            DATASUS_VINCULOS_BACABAL: {
+                '0123456_700000000000001_223505': {
+                    tipoVinculo: 'CONTRATADO TEMPORARIO ANTIGO',
+                    subtipoVinculo: 'ANTIGO'
+                }
+            }
+        },
+        document: { getElementById: id => id === 'viewCnes' ? view : null },
+        localStorage: { getItem: () => null, setItem: () => {} },
+        console,
+        setTimeout: fn => { fn(); return 1; },
+        clearTimeout: () => {},
+        fetch: async url => {
+            fetchedUrls.push(url);
+            if (url.startsWith('/api/cnes/sync-status')) {
+                return { ok: true, json: async () => ({ activeCompetence: '202611', mode: 'ci_scheduled' }) };
+            }
+            return { ok: true, json: async () => payload };
+        }
+    };
+    vm.runInNewContext(p134Source, context);
+    vm.runInNewContext(diffSource, context);
+    vm.runInNewContext(moduleSource, context);
+
+    await context.window.CnesModule.carregarDados();
+
+    assert.equal(fetchedUrls.some(u => u.includes('datasus_vinculos.json')), false, 'Não deve baixar datasus_vinculos.json para snapshot Full-ZIP');
+    assert.equal(fetchedUrls.some(u => u.includes('datasus_dt_atribuicao.json')), false, 'Não deve baixar datasus_dt_atribuicao.json para snapshot Full-ZIP');
+    assert.equal(
+        context.window.CnesModule.formatarTipoVinculo({
+            cnes: '0123456',
+            cns: '700000000000001',
+            cbo: '223505',
+            nome: 'ANA OFICIAL',
+            tipoVinculo: 'ESTATUTARIO EFETIVO',
+            vinculoFonte: 'CNES_OFICIAL'
+        }),
+        'ESTATUTARIO EFETIVO'
+    );
+});
+
 

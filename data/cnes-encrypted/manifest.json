@@ -4,7 +4,7 @@
     "municipality_ibge": "210120",
     "uf": "MA"
   },
-  "active_competence": "202610",
+  "active_competence": "202611",
   "competencies": {
     "202606": {
       "status": "published",
@@ -129,6 +129,39 @@
         "pf": true,
         "services": false,
         "st": true
+      }
+    },
+    "202611": {
+      "status": "published",
+      "revision": 1,
+      "published_at": "2026-12-18T18:18:13Z",
+      "source": "DATASUS_CNES_FULL_ZIP",
+      "blob": {
+        "path": "snapshots/202611/rev-1-fa9168956999d1c6a6bf296ef112aa6916615df54e1ec8044e5b4a9c5b95071f.json.enc",
+        "sha256": "fa9168956999d1c6a6bf296ef112aa6916615df54e1ec8044e5b4a9c5b95071f",
+        "source_sha256": "efe2838da52439482443ef0e22d6267f202b7209bf2719773f65ce561a5e5a8c",
+        "content_sha256": "b39b7433025031df384bcd5fa1526d4d70952dba3b809edc93d61d7ac86c82a8"
+      },
+      "counts": {
+        "establishments": 118,
+        "professional_links": 3167,
+        "professionals": 2782,
+        "quarantined": 0
+      },
+      "coverage": {
+        "beds": true,
+        "equipment": true,
+        "habilitations": true,
+        "pf": true,
+        "services": true,
+        "st": true
+      },
+      "source_meta": {
+        "FULL_ZIP": {
+          "filename": "BASE_DE_DADOS_CNES_202611.ZIP",
+          "size": 751666022,
+          "modified": "2026-12-18 09:31:00"
+        }
       }
     }
   }

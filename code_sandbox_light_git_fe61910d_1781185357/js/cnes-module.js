@@ -419,7 +419,18 @@ window.CnesModule = (function () {
     function formatarTipoVinculo(p) {
         if (!p) return '-';
 
-        // 1. Prioridade absoluta: Vínculo oficial auditado diretamente no DATASUS CNESNet
+        // 0. Prioridade máxima: vínculo oficial inline do snapshot vigente (Full-ZIP DATASUS)
+        const inlineReal = p.tipoVinculo || p.tipo_vinculo;
+        const isInlineOficial = p.vinculoFonte === 'CNES_OFICIAL' || Boolean(state.coverage && (state.coverage.habilitations || state.coverage.services));
+        if (isInlineOficial && inlineReal != null && String(inlineReal).trim()) {
+            const s = String(inlineReal).trim();
+            if (s !== 'Não informado' && s !== 'null' && s !== 'undefined' && s !== '-') {
+                if (s.includes('ESTATUT')) return 'ESTATUTARIO EFETIVO';
+                return s;
+            }
+        }
+
+        // 1. Fallback para competências DBC-only: mapa oficial estático DATASUS CNESNet
         const oficial = resolverVinculoOficial(p.cnes, p.cnsMaster || p.cns, p.nome, p.cbo);
         if (oficial && oficial.tipoVinculo) {
             return oficial.tipoVinculo;
@@ -456,7 +467,15 @@ window.CnesModule = (function () {
     function formatarSubtipoVinculo(p) {
         if (!p) return '-';
 
-        // 1. Prioridade absoluta: Subtipo oficial auditado diretamente no DATASUS CNESNet
+        // 0. Prioridade máxima: subtipo oficial inline do snapshot vigente (Full-ZIP DATASUS)
+        const inlineSub = p.subtipo || p.sub_tipo || p.subTipo;
+        const isInlineOficial = p.vinculoFonte === 'CNES_OFICIAL' || Boolean(state.coverage && (state.coverage.habilitations || state.coverage.services));
+        if (isInlineOficial && inlineSub != null && String(inlineSub).trim()) {
+            const s = String(inlineSub).trim();
+            if (s !== 'Não informado' && s !== 'null' && s !== 'undefined' && s !== '-') return s;
+        }
+
+        // 1. Fallback para competências DBC-only: mapa oficial estático DATASUS CNESNet
         const oficial = resolverVinculoOficial(p.cnes, p.cnsMaster || p.cns, p.nome, p.cbo);
         if (oficial && oficial.subtipoVinculo) {
             return oficial.subtipoVinculo;
@@ -983,11 +1002,13 @@ window.CnesModule = (function () {
         state.loading = true;
         render();
 
-        await carregarMapaDtAtribuicaoOficial();
-        await carregarMapaVinculosOficial();
         await carregarMapaPortaria134Oficial();
 
         const isBacabal = state.ibge === '210120' || (state.municipio && state.municipio.toUpperCase().includes('BACABAL'));
+        if (!isBacabal) {
+            await carregarMapaDtAtribuicaoOficial();
+            await carregarMapaVinculosOficial();
+        }
         const cacheKey = `argos_cnes_${state.ibge}`;
         const requestedCompetence = /^\d{6}$/.test(String(competenciaSolicitada || ''))
             ? String(competenciaSolicitada)
@@ -1122,6 +1143,11 @@ window.CnesModule = (function () {
                         ? (state.isLegacy ? '' : String(returnedCompetence || ''))
                         : (returnedCompetence || state.competenciaAtiva);
                     state.coverage = res.coverage || null;
+                    const hasFullInlineCoverage = Boolean(state.coverage && (state.coverage.habilitations || state.coverage.services));
+                    if (isBacabal && !hasFullInlineCoverage) {
+                        await carregarMapaDtAtribuicaoOficial();
+                        await carregarMapaVinculosOficial();
+                    }
                     state.movimentacoes = null;
                     state.movimentacoesMessage = '';
                     state.lastSync = new Date(res.dataAtualizacao || Date.now());
@@ -3294,8 +3320,10 @@ window.CnesModule = (function () {
                                     <span><i class="fas fa-sync-alt" style="color: #0284c7;"></i> <strong>${syncScheduleText}</strong></span>
                                     ${sync && sync.sourceOrigin ? `<span style="font-size: 0.72rem; background: #e0f2fe; color: #0369a1; padding: 0.15rem 0.45rem; border-radius: 9999px; font-weight: 600;">${sync.sourceOrigin}</span>` : ''}
                                 </div>
-                                <div style="margin-top: 0.35rem; color: #64748b; font-size: 0.76rem;">
-                                    ${sync && sync.lastCheckAt ? `Última checagem: ${formatarDataSync(sync.lastCheckAt)}` : (sync && sync.lastPublishedAt ? `Última publicação: ${formatarDataSync(sync.lastPublishedAt)}` : 'Monitoramento diário ativo')}
+                                <div style="margin-top: 0.35rem; color: #64748b; font-size: 0.76rem; display: flex; flex-direction: column; gap: 0.15rem;">
+                                    ${sync && sync.lastCheckAt ? `<span>Última checagem: ${formatarDataSync(sync.lastCheckAt)}</span>` : ''}
+                                    ${sync && sync.lastPublishedAt ? `<span>Última publicação: ${formatarDataSync(sync.lastPublishedAt)}</span>` : ''}
+                                    ${!(sync && (sync.lastCheckAt || sync.lastPublishedAt)) ? '<span>Monitoramento diário ativo</span>' : ''}
                                 </div>
                                 ${sync && sync.lastError ? `<div style="margin-top: 0.35rem; color: #b91c1c; font-size: 0.75rem;">Último aviso: ${sync.lastError}</div>` : ''}
                                 ${canManualSync ? `
