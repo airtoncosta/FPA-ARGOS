@@ -22,10 +22,51 @@
             const compAnt = options.competenciaAnterior || 'ANTERIOR';
             const compAtu = options.competenciaAtual || 'ATUAL';
 
-            // The published ST/PF worker supplies a stable identity for each
-            // employment link. CNS + CBO alone can represent several links.
-            const identity = (cnes, cns, cbo, p) => p.linkIdentity ||
-                [cnes, cns, cbo, p.codigoVinculacao || '', p.codigoVinculo || '', p.codigoSubVinculo || ''].join('_');
+            // Canonical link identity invariant across DBC (codigoVinculacao 6 digits)
+            // and Full-ZIP (codigoVinculacao/codigoVinculo/codigoSubVinculo split).
+            // Falls back to linkIdentity when official codes are absent (preserving
+            // distinct links with identical CNS + CBO).
+            const baseIdentity = (cnes, cns, cbo, p) => {
+                const indVinculacao = `${p.codigoVinculacao || p.codigo_vinculacao || ''}${p.codigoVinculo || p.codigo_vinculo || ''}${p.codigoSubVinculo || p.codigo_subvinculo || ''}`.replace(/\D/g, '');
+                if (indVinculacao) {
+                    return [cnes, cns, cbo, indVinculacao].join('_');
+                }
+                return p.linkIdentity || [cnes, cns, cbo].join('_');
+            };
+            const indexarCompetencia = (estabelecimentos) => {
+                const mapa = new Map();
+                const profsPorCns = new Map();
+                const seqPorBase = new Map();
+                (estabelecimentos || []).forEach(estab => {
+                    const cnes = String(estab.cnes || estab.codigo_cnes || '').trim();
+                    const estabNome = String(estab.nomeFantasia || estab.razaoSocial || `UNIDADE ${cnes}`).trim();
+                    const profsOrdenados = [...(estab.profissionais || [])].sort((a, b) => {
+                        const ka = `${a.cns || a.cnsMaster || ''}_${a.cbo || ''}_${a.chAmb || 0}_${a.chHosp || 0}_${a.chOutros || 0}`;
+                        const kb = `${b.cns || b.cnsMaster || ''}_${b.cbo || ''}_${b.chAmb || 0}_${b.chHosp || 0}_${b.chOutros || 0}`;
+                        return ka.localeCompare(kb);
+                    });
+                    profsOrdenados.forEach(p => {
+                        const cns = String(p.cns || p.cnsMaster || '').trim();
+                        const cbo = String(p.cbo || '').trim();
+                        const baseKey = baseIdentity(cnes, cns, cbo, p);
+                        const seq = (seqPorBase.get(baseKey) || 0) + 1;
+                        seqPorBase.set(baseKey, seq);
+                        const key = seq > 1 ? `${baseKey}#${seq}` : baseKey;
+                        const item = {
+                            ...p,
+                            cnes,
+                            estabNome,
+                            cns,
+                            cbo,
+                            chTotal: Number(p.chTotal || (p.chAmb || 0) + (p.chHosp || 0) + (p.chOutros || 0) || 0)
+                        };
+                        mapa.set(key, item);
+                        if (!profsPorCns.has(cns)) profsPorCns.set(cns, []);
+                        profsPorCns.get(cns).push(item);
+                    });
+                });
+                return { mapa, profsPorCns };
+            };
             const observacaoOficial = p => {
                 let fonte = String(p.portaria134Fonte || p.portaria134_fonte || '').trim().toUpperCase();
                 let texto = String(p.portaria134 || '').trim();
@@ -51,56 +92,8 @@
                     !texto.toUpperCase().includes('SOBREPOSIÇÃO');
                 return isOficial ? (texto.includes('Artigo') ? texto : 'Artigo 2º') : '';
             };
-            const mapaAnterior = new Map();
-            const profsPorCnsAnt = new Map(); // Para rastrear trocas de unidade
-
-            (dadosAnteriores || []).forEach(estab => {
-                const cnes = String(estab.cnes || estab.codigo_cnes || '').trim();
-                const estabNome = String(estab.nomeFantasia || estab.razaoSocial || `UNIDADE ${cnes}`).trim();
-                (estab.profissionais || []).forEach(p => {
-                    const cns = String(p.cns || p.cnsMaster || '').trim();
-                    const cbo = String(p.cbo || '').trim();
-                    const key = identity(cnes, cns, cbo, p);
-                    const item = {
-                        ...p,
-                        cnes,
-                        estabNome,
-                        cns,
-                        cbo,
-                        chTotal: Number(p.chTotal || (p.chAmb || 0) + (p.chHosp || 0) + (p.chOutros || 0) || 0)
-                    };
-                    mapaAnterior.set(key, item);
-
-                    if (!profsPorCnsAnt.has(cns)) profsPorCnsAnt.set(cns, []);
-                    profsPorCnsAnt.get(cns).push(item);
-                });
-            });
-
-            // Indexar profissionais da competência atual
-            const mapaAtual = new Map();
-            const profsPorCnsAtu = new Map();
-
-            (dadosAtuais || []).forEach(estab => {
-                const cnes = String(estab.cnes || estab.codigo_cnes || '').trim();
-                const estabNome = String(estab.nomeFantasia || estab.razaoSocial || `UNIDADE ${cnes}`).trim();
-                (estab.profissionais || []).forEach(p => {
-                    const cns = String(p.cns || p.cnsMaster || '').trim();
-                    const cbo = String(p.cbo || '').trim();
-                    const key = identity(cnes, cns, cbo, p);
-                    const item = {
-                        ...p,
-                        cnes,
-                        estabNome,
-                        cns,
-                        cbo,
-                        chTotal: Number(p.chTotal || (p.chAmb || 0) + (p.chHosp || 0) + (p.chOutros || 0) || 0)
-                    };
-                    mapaAtual.set(key, item);
-
-                    if (!profsPorCnsAtu.has(cns)) profsPorCnsAtu.set(cns, []);
-                    profsPorCnsAtu.get(cns).push(item);
-                });
-            });
+            const { mapa: mapaAnterior, profsPorCns: profsPorCnsAnt } = indexarCompetencia(dadosAnteriores);
+            const { mapa: mapaAtual, profsPorCns: profsPorCnsAtu } = indexarCompetencia(dadosAtuais);
 
             const entradas = [];
             const saidas = [];
