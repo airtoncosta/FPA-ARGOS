@@ -13,12 +13,14 @@ window.DownloadSistemaModule = (function () {
     let _isLoading = false;
     let _isSyncing = false;
     let _activeTab = 'principais';
+    let _subFilter = 'todos'; // 'todos' | 'sistemas' | 'documentos'
     let _searchTerm = '';
     let _itemIndex = new Map();
 
     const TAB_ORDER = [
         'apac', 'bpa', 'de-para', 'fpo', 'raas', 'sia',
-        'versia', 'equipes-brasil', 'autorizador', 'notas-tecnicas', 'utilitarios'
+        'versia', 'equipes-brasil', 'autorizador', 'cmd',
+        'portarias-siasus', 'notas-tecnicas', 'utilitarios'
     ];
 
     const SUBGROUP_LABELS = {
@@ -28,7 +30,8 @@ window.DownloadSistemaModule = (function () {
         utilitario: 'Utilitários & Bibliotecas DLL',
         planilha: 'Planilhas & Tabelas Auxiliares',
         manual_pdf: 'Manuais, Layouts & Documentos PDF',
-        leiame_txt: 'Notas da Versão & Arquivos Leiame'
+        leiame_txt: 'Notas da Versão & Arquivos Leiame',
+        documento_oficial: 'Documentos Oficiais — Manuais, Formulários & Laudos (documentos.php)'
     };
 
     function escapeHtml(str) {
@@ -511,8 +514,14 @@ window.DownloadSistemaModule = (function () {
         if (el) el.remove();
     }
 
-    function selecionarAba(slug) {
+    function selecionarAba(slug, subFilter = 'todos') {
         _activeTab = slug || 'principais';
+        _subFilter = subFilter || 'todos';
+        renderView();
+    }
+
+    function definirSubFiltro(filtro) {
+        _subFilter = filtro || 'todos';
         renderView();
     }
 
@@ -625,8 +634,30 @@ window.DownloadSistemaModule = (function () {
         }
 
         const itens = Array.isArray(cat.itens) ? cat.itens : [];
-        const ativos = itens.filter(i => !i.legado);
-        const legados = itens.filter(i => i.legado);
+        const ativosAll = itens.filter(i => !i.legado);
+        const docsOficiais = ativosAll.filter(i => i.subgrupo === 'documento_oficial');
+        const sistemasItens = ativosAll.filter(i => i.subgrupo !== 'documento_oficial');
+        const hasBothTypes = docsOficiais.length > 0 && sistemasItens.length > 0;
+
+        const activeSubFilter = hasBothTypes ? _subFilter : 'todos';
+        const ativos = activeSubFilter === 'documentos'
+            ? docsOficiais
+            : (activeSubFilter === 'sistemas' ? sistemasItens : ativosAll);
+        const legados = activeSubFilter === 'documentos' ? [] : itens.filter(i => i.legado);
+
+        const subFilterHtml = hasBothTypes ? `
+            <div class="ds-subfilter-bar">
+                <button type="button" class="ds-subfilter-pill ${activeSubFilter === 'todos' ? 'active' : ''}" onclick="window.DownloadSistemaModule.definirSubFiltro('todos')">
+                    <i class="fas fa-layer-group"></i> Todos (${ativosAll.length})
+                </button>
+                <button type="button" class="ds-subfilter-pill ${activeSubFilter === 'sistemas' ? 'active' : ''}" onclick="window.DownloadSistemaModule.definirSubFiltro('sistemas')">
+                    <i class="fas fa-download"></i> Sistemas & Bases (${sistemasItens.length})
+                </button>
+                <button type="button" class="ds-subfilter-pill ds-subfilter-docs ${activeSubFilter === 'documentos' ? 'active' : ''}" onclick="window.DownloadSistemaModule.definirSubFiltro('documentos')">
+                    <i class="fas fa-file-pdf"></i> Documentos & Formulários (${docsOficiais.length})
+                </button>
+            </div>
+        ` : '';
 
         // Agrupa itens ativos por subgrupo para leitura clara
         const grupos = [];
@@ -688,9 +719,11 @@ window.DownloadSistemaModule = (function () {
                     </div>
                     <span class="ds-badge ds-badge-info">
                         <i class="fas fa-check-circle" style="font-size: 0.7rem;"></i>
-                        ${ativos.length} ${ativos.length === 1 ? 'arquivo ativo' : 'arquivos ativos'}
+                        ${ativosAll.length} ${ativosAll.length === 1 ? 'arquivo ativo' : 'arquivos ativos'}${docsOficiais.length > 0 && sistemasItens.length > 0 ? ` (${docsOficiais.length} docs)` : ''}
                     </span>
                 </div>
+
+                ${subFilterHtml}
 
                 <div class="ds-table-responsive">
                     <table class="ds-table">
@@ -724,8 +757,16 @@ window.DownloadSistemaModule = (function () {
         const cardsHtml = orderedSlugs.map(slug => {
             const cat = cats[slug];
             const ativos = (cat.itens || []).filter(i => !i.legado);
+            const docsCount = ativos.filter(i => i.subgrupo === 'documento_oficial').length;
+            const sisCount = ativos.length - docsCount;
             const principal = ativos.find(i => i.isVigente || i.isMaisRecente) || ativos[0] || null;
             const isOffline = cat.status === 'indisponivel_origem';
+
+            const metaText = isOffline
+                ? 'Indisponível na origem DATASUS'
+                : (docsCount > 0 && sisCount > 0
+                    ? `${sisCount} sistema(s) • ${docsCount} documento(s)`
+                    : `${ativos.length} ${ativos.length === 1 ? 'arquivo ativo' : 'arquivos ativos'}`);
 
             return `
                 <div class="ds-system-card">
@@ -736,11 +777,7 @@ window.DownloadSistemaModule = (function () {
                             </div>
                             <div>
                                 <h4 class="ds-system-name">${escapeHtml(cat.nome)}</h4>
-                                <div class="ds-system-meta">
-                                    ${isOffline
-                                        ? 'Indisponível na origem DATASUS'
-                                        : `${ativos.length} ${ativos.length === 1 ? 'arquivo ativo' : 'arquivos ativos'}`}
-                                </div>
+                                <div class="ds-system-meta">${metaText}</div>
                             </div>
                         </div>
                         <span class="ds-badge ${isOffline ? 'ds-badge-neutral' : 'ds-badge-success'}" style="padding: 0.18rem 0.5rem; font-size: 0.68rem;">
@@ -762,7 +799,12 @@ window.DownloadSistemaModule = (function () {
                     <div class="ds-system-card-actions">
                         ${principal ? `
                         <button type="button" class="btn-ds-download-vigente" onclick="window.DownloadSistemaModule.baixar('${escapeJsArg(principal.id)}')">
-                            <i class="fas fa-download"></i> Baixar Vigente
+                            <i class="fas fa-download"></i> ${principal.subgrupo === 'documento_oficial' || principal.tipo === 'nota_tecnica' ? 'Baixar PDF' : 'Baixar Vigente'}
+                        </button>
+                        ` : ''}
+                        ${docsCount > 0 && sisCount > 0 ? `
+                        <button type="button" class="btn-ds-outline btn-ds-docs-shortcut" title="Abrir Documentos e Formulários de ${escapeHtml(cat.nome)}" onclick="window.DownloadSistemaModule.selecionarAba('${escapeJsArg(slug)}', 'documentos')">
+                            <i class="fas fa-file-pdf"></i> Docs (${docsCount})
                         </button>
                         ` : ''}
                         <button type="button" class="btn-ds-outline" onclick="window.DownloadSistemaModule.selecionarAba('${escapeJsArg(slug)}')">
@@ -928,7 +970,7 @@ window.DownloadSistemaModule = (function () {
                         <div>
                             <h2 class="ds-header-title">DATASUS & SIGTAP — Central Oficial de Downloads</h2>
                             <p class="ds-header-sub">
-                                Sincronização contínua com o portal <strong>sia.datasus.gov.br</strong> (APAC, BPA, DE-PARA, FPO, RAAS, SIA/BDSIA, VERSIA, Equipes Brasil, Autorizador/SISSA), Utilitários e Notas Técnicas SIGTAP
+                                Sincronização contínua com <strong>sia.datasus.gov.br</strong> — Versões de Sistemas (APAC, BPA, DE-PARA, FPO, RAAS, SIA/BDSIA, VERSIA, Equipes Brasil, Autorizador/SISSA), <strong>Documentos Oficiais</strong> (APAC, BPA, RAAS, SIA, CMD, Portarias), Utilitários e Notas Técnicas SIGTAP
                             </p>
                             <div class="ds-header-badges">
                                 <span class="ds-badge ds-badge-success">
@@ -994,7 +1036,7 @@ window.DownloadSistemaModule = (function () {
                         </div>
                         <div class="ds-kpi-value">${totalAtivosGeral} arquivos ativos</div>
                         <div class="ds-kpi-sub">
-                            9 sistemas oficiais + Notas Técnicas + DLLs
+                            9 sistemas + Documentos (APAC/BPA/RAAS/SIA/CMD) + Notas Técnicas
                         </div>
                     </div>
                 </div>
@@ -1007,9 +1049,14 @@ window.DownloadSistemaModule = (function () {
                             <input type="text" id="inputBuscaGlobalSiasus" class="ds-search-input" placeholder="Buscar em todos os sistemas (ex: APAC, BPA, BDSIA, FPO, RAAS, Autorizador, Firebird, Leiame)..." value="${escapeHtml(_searchTerm)}" oninput="window.DownloadSistemaModule.filtrar(this.value)">
                             ${_searchTerm ? `<button type="button" class="ds-search-clear" title="Limpar busca" onclick="window.DownloadSistemaModule.filtrar('')"><i class="fas fa-times"></i></button>` : ''}
                         </div>
-                        <a class="ds-portal-source-link" href="https://sia.datasus.gov.br/versao/versao.php" target="_blank" rel="noopener">
-                            <i class="fas fa-external-link-alt"></i> Fonte Oficial: sia.datasus.gov.br
-                        </a>
+                        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                            <a class="ds-portal-source-link" href="https://sia.datasus.gov.br/versao/versao.php" target="_blank" rel="noopener">
+                                <i class="fas fa-external-link-alt"></i> Versões SIASUS
+                            </a>
+                            <a class="ds-portal-source-link" href="https://sia.datasus.gov.br/documentos/documentos.php" target="_blank" rel="noopener" style="background: #fff1f2; border-color: #fecdd3; color: #be123c;">
+                                <i class="fas fa-file-pdf"></i> Documentos SIASUS
+                            </a>
+                        </div>
                     </div>
                     <div class="ds-tabs-bar" role="tablist">${tabsHtml}</div>
                 </div>
@@ -1125,6 +1172,7 @@ window.DownloadSistemaModule = (function () {
         visualizarItem,
         fecharLeitor,
         selecionarAba,
+        definirSubFiltro,
         filtrar
     };
 })();

@@ -8,11 +8,12 @@ const {
     collectLiveCatalog
 } = require('../lib/siasus-portal-catalog');
 
-test('CATEGORY_DEFS cobre todos os 9 menus oficiais do versao.php + Notas Técnicas + Utilitários', () => {
+test('CATEGORY_DEFS cobre todos os 9 menus oficiais do versao.php + CMD + Portarias + Notas Técnicas + Utilitários', () => {
     const slugs = CATEGORY_DEFS.map(c => c.slug);
     for (const expected of [
         'apac', 'bpa', 'de-para', 'fpo', 'raas', 'sia',
-        'versia', 'equipes-brasil', 'autorizador', 'notas-tecnicas', 'utilitarios'
+        'versia', 'equipes-brasil', 'autorizador', 'cmd', 'portarias-siasus',
+        'notas-tecnicas', 'utilitarios'
     ]) {
         assert.ok(slugs.includes(expected), `Categoria ausente: ${expected}`);
     }
@@ -105,6 +106,29 @@ test('collectLiveCatalog organiza 11 categorias, retém 6 BDSIA, acumula BPA, tr
         '/siasus/download_diversos': [
             { nome: 'Firebird-1.5.5.4926-3-Win32.exe', caminhoFtp: '/siasus/download_diversos/Firebird-1.5.5.4926-3-Win32.exe', isDir: false, tamanhoBytes: 2865169, tamanhoFormatado: '2.7 MB', dataIso: '2013-05-06', dataFormatada: '06/05/2013' },
             { nome: 'midas.dll', caminhoFtp: '/siasus/download_diversos/midas.dll', isDir: false, tamanhoBytes: 383488, tamanhoFormatado: '375 KB', dataIso: '2013-05-06', dataFormatada: '06/05/2013' }
+        ],
+        '/siasus/Documentos/APAC': [
+            { nome: 'Manual_Operacional_APAC_v_1_1.pdf', caminhoFtp: '/siasus/Documentos/APAC/Manual_Operacional_APAC_v_1_1.pdf', isDir: false, tamanhoBytes: 1500000, tamanhoFormatado: '1.4 MB', dataIso: '2024-11-13', dataFormatada: '13/11/2024' },
+            { nome: 'Formulario_APAC_LAUDO.pdf', caminhoFtp: '/siasus/Documentos/APAC/Formulario_APAC_LAUDO.pdf', isDir: false, tamanhoBytes: 255566, tamanhoFormatado: '250 KB', dataIso: '2024-12-23', dataFormatada: '23/12/2024' }
+        ],
+        '/siasus/Documentos/BPA': [
+            { nome: 'Manual_Operacional_BPA.pdf', caminhoFtp: '/siasus/Documentos/BPA/Manual_Operacional_BPA.pdf', isDir: false, tamanhoBytes: 1095000, tamanhoFormatado: '1.0 MB', dataIso: '2013-05-13', dataFormatada: '13/05/2013' },
+            { nome: 'Layout_Exportacao_BPA.pdf', caminhoFtp: '/siasus/Documentos/BPA/Layout_Exportacao_BPA.pdf', isDir: false, tamanhoBytes: 313548, tamanhoFormatado: '306 KB', dataIso: '2026-07-09', dataFormatada: '09/07/2026' },
+            { nome: 'Formulario_BPA_I.pdf', caminhoFtp: '/siasus/Documentos/BPA/Formulario_BPA_I.pdf', isDir: false, tamanhoBytes: 265177, tamanhoFormatado: '259 KB', dataIso: '2024-12-23', dataFormatada: '23/12/2024' }
+        ],
+        '/siasus/Documentos/raas': [
+            { nome: 'Manual Operacional RAS V.1.5.pdf', caminhoFtp: '/siasus/Documentos/raas/Manual Operacional RAS V.1.5.pdf', isDir: false, tamanhoBytes: 3900000, tamanhoFormatado: '3.7 MB', dataIso: '2013-05-13', dataFormatada: '13/05/2013' },
+            { nome: 'Formulario_Raas_AD.pdf', caminhoFtp: '/siasus/Documentos/raas/Formulario_Raas_AD.pdf', isDir: false, tamanhoBytes: 272357, tamanhoFormatado: '266 KB', dataIso: '2012-04-05', dataFormatada: '05/04/2012' }
+        ],
+        '/siasus/Documentos/sia': [
+            { nome: 'Manual_Operacional_SIA_v2.pdf', caminhoFtp: '/siasus/Documentos/sia/Manual_Operacional_SIA_v2.pdf', isDir: false, tamanhoBytes: 2100000, tamanhoFormatado: '2.0 MB', dataIso: '2019-12-12', dataFormatada: '12/12/2019' }
+        ],
+        '/siasus/Documentos/CMD': [
+            { nome: 'Modelo_de_InformacaoCMD-Parte1.pdf', caminhoFtp: '/siasus/Documentos/CMD/Modelo_de_InformacaoCMD-Parte1.pdf', isDir: false, tamanhoBytes: 2700000, tamanhoFormatado: '2.6 MB', dataIso: '2017-01-10', dataFormatada: '10/01/2017' },
+            { nome: 'ApresentacaoDATASUS.pdf', caminhoFtp: '/siasus/Documentos/CMD/ApresentacaoDATASUS.pdf', isDir: false, tamanhoBytes: 1200000, tamanhoFormatado: '1.1 MB', dataIso: '2017-01-10', dataFormatada: '10/01/2017' }
+        ],
+        '/siasus/Documentos/portaria': [
+            { nome: 'Passo_passo_PT1340.pdf', caminhoFtp: '/siasus/Documentos/portaria/Passo_passo_PT1340.pdf', isDir: false, tamanhoBytes: 512000, tamanhoFormatado: '500 KB', dataIso: '2012-08-27', dataFormatada: '27/08/2012' }
         ]
     };
 
@@ -159,9 +183,26 @@ test('collectLiveCatalog organiza 11 categorias, retém 6 BDSIA, acumula BPA, tr
     assert.equal(cat.bpa[0].isVigente, true);
     assert.equal(cat.notasTecnicas.length, 2);
 
-    // Todas as 11 categorias presentes
-    assert.equal(Object.keys(cat.categorias).length, 11);
-    assert.equal(cat.categorias.apac.itens.length, 3);
+    // Todas as 13 categorias presentes (9 sistemas + CMD + Portarias + Notas Técnicas + Utilitários)
+    assert.equal(Object.keys(cat.categorias).length, 13);
+    assert.equal(cat.categorias.apac.itens.length, 5, 'APAC deve incluir 3 arquivos de sistema + 2 documentos oficiais');
+    assert.equal(cat.categorias.apac.totalDocumentos, 2, 'APAC deve contabilizar 2 documentos oficiais');
+    assert.ok(
+        cat.categorias.apac.itens.some(i => i.arquivo === 'Formulario_APAC_LAUDO.pdf' && i.subgrupo === 'documento_oficial'),
+        'Documentos oficiais de APAC devem ter subgrupo documento_oficial'
+    );
+    assert.ok(
+        cat.categorias.bpa.itens.some(i => i.arquivo === 'Formulario_BPA_I.pdf' && i.subgrupo === 'documento_oficial'),
+        'BPA deve incluir formulários e manuais de /siasus/Documentos/BPA'
+    );
+    // Sem colisão de ID/assetName entre Layout_Exportacao_BPA.pdf do sistema e de Documentos
+    const bpaLayouts = cat.categorias.bpa.itens.filter(i => i.arquivo === 'Layout_Exportacao_BPA.pdf');
+    assert.equal(bpaLayouts.length, 2, 'Deve preservar ambos os arquivos sem colisão quando caminhos FTP diferem');
+    assert.notEqual(bpaLayouts[0].id, bpaLayouts[1].id);
+    assert.notEqual(bpaLayouts[0].assetName, bpaLayouts[1].assetName);
+
+    assert.equal(cat.categorias.cmd.itens.length, 2, 'CMD deve listar documentos de /siasus/Documentos/CMD');
+    assert.equal(cat.categorias['portarias-siasus'].itens.length, 1, 'Portarias SIASUS deve listar documentos de /siasus/Documentos/portaria');
     assert.equal(cat.categorias.autorizador.itens.length, 4, 'Deve unir Autorizador + SISSA');
     assert.equal(cat.categorias['equipes-brasil'].status, 'indisponivel_origem');
 

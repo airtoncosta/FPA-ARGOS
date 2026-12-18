@@ -954,4 +954,56 @@
     margin: 0;
 }
 
+/* Sub-filtros Sistemas / Documentos dentro das abas APAC, BPA, RAAS, SIA */
+.ds-subfilter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    margin-bottom: 1rem;
+}
+
+.ds-subfilter-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.38rem 0.8rem;
+    border-radius: 9999px;
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    color: #334155;
+    font-size: 0.76rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.ds-subfilter-pill:hover {
+    background: #f1f5f9;
+    border-color: #94a3b8;
+}
+
+.ds-subfilter-pill.active {
+    background: #0284c7;
+    color: #ffffff;
+    border-color: #0284c7;
+}
+
+.ds-subfilter-pill.ds-subfilter-docs.active {
+    background: #dc2626;
+    border-color: #dc2626;
+    color: #ffffff;
+}
+
+.btn-ds-docs-shortcut {
+    color: #be123c;
+    border-color: #fecdd3;
+    background: #fff1f2;
+}
+
+.btn-ds-docs-shortcut:hover {
+    background: #ffe4e6;
+    border-color: #e11d48;
+    color: #9f1239;
+}
+
 
