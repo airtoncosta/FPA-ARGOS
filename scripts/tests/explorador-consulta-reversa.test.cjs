@@ -480,3 +480,240 @@ test('ExploradorModule: fluxo completo de UI (sugestoes, selectTarget CBO, drill
     assert.equal(elMap.get('modalQuickSearch').classList.contains('hidden'), false);
     assert.match(elMap.get('qsResultsList').innerHTML, /ULTRASSONOGRAFIA ABDOMEN TOTAL/);
 });
+
+function buildSampleCnesData() {
+    return {
+        municipio: 'BACABAL',
+        uf: 'MA',
+        competencia: '202611',
+        estabelecimentos: [
+            {
+                cnes: '2453541',
+                nomeFantasia: 'HOSPITAL MUNICIPAL LAURA VASCONCELOS',
+                razaoSocial: 'PREFEITURA MUNICIPAL DE BACABAL',
+                profissionais: [
+                    { nome: 'DR JOAO SILVA', cns: '700000000000001', cbo: '225125', chAmb: 20, chTotal: 40, tipoVinculo: 'ESTATUTARIO', situacao: 'Ativo' },
+                    { nome: 'DRA MARIA LIMA', cns: '700000000000002', cbo: '225125', chAmb: 20, chTotal: 20, tipoVinculo: 'CONTRATADO', situacao: 'Ativo' },
+                    { nome: 'DR DESLIGADO', cns: '700000000000099', cbo: '225125', chAmb: 20, chTotal: 20, tipoVinculo: 'CONTRATADO', situacao: 'Desligado' },
+                    { nome: 'ENF CARLOS', cns: '700000000000003', cbo: '223505', chAmb: 40, chTotal: 40, tipoVinculo: 'ESTATUTARIO', situacao: 'Ativo' }
+                ]
+            },
+            {
+                cnes: '7123456',
+                nomeFantasia: 'UPA 24H BACABAL',
+                razaoSocial: 'PREFEITURA MUNICIPAL DE BACABAL',
+                profissionais: [
+                    { nome: 'DR PEDRO UPA', cns: '700000000000004', cbo: '225125', chAmb: 24, chTotal: 24, tipoVinculo: 'CONTRATADO', situacao: 'Ativo' }
+                ]
+            },
+            {
+                // Unidade mantida municipal com CBO 225125 lotado mas ZERO producao no SIA
+                cnes: '0000001',
+                nomeFantasia: 'UBS CENTRO SEM PRODUCAO',
+                razaoSocial: 'PREFEITURA MUNICIPAL DE BACABAL',
+                profissionais: [
+                    { nome: 'DRA ANA UBS', cns: '700000000000005', cbo: '225125', chAmb: 40, chTotal: 40, tipoVinculo: 'ESTATUTARIO', situacao: 'Ativo' }
+                ]
+            },
+            {
+                // Clinica privada com CBO 225125 (deve aparecer apenas no escopo 'todas', nao em 'mantidos')
+                cnes: '8888888',
+                nomeFantasia: 'CLINICA PRIVADA EXEMPLO',
+                razaoSocial: 'CLINICA PRIVADA LTDA',
+                profissionais: [
+                    { nome: 'DR PRIVADO', cns: '700000000000006', cbo: '225125', chAmb: 20, chTotal: 20, tipoVinculo: 'AUTONOMO', situacao: 'Ativo' }
+                ]
+            }
+            // Note: Policlinica (9988776) produziu CBO 225125 no SIA mas NAO tem 225125 ativo no CNES -> semVinculoCnes!
+        ]
+    };
+}
+
+test('ExploradorEngine.crossWithCnes: classifica Conformes, Ociosas sem Producao (escopo mantidos vs todas) e Sem Vinculo CNES', () => {
+    const Engine = loadEngine();
+    const data = buildSampleData();
+    const cnesData = buildSampleCnesData();
+    const qCbo = Engine.queryEntity(data, { type: 'cbo', code: '225125' });
+
+    const crossMantidos = Engine.crossWithCnes(qCbo, cnesData, { escopo: 'mantidos' });
+    assert.equal(crossMantidos.disponivel, true);
+    assert.equal(crossMantidos.resumo.competenciaCnes, '202611');
+    assert.equal(crossMantidos.resumo.totalConformes, 2); // Hospital e UPA
+    assert.equal(crossMantidos.resumo.totalOciosas, 1); // UBS Centro (exclui Clinica Privada)
+    assert.equal(crossMantidos.resumo.totalSemVinculo, 1); // Policlinica Municipal
+
+    const hosp = crossMantidos.conformes.find(u => u.cnes === '2453541');
+    assert.ok(hosp);
+    assert.equal(hosp.qtdProfissionais, 2); // Ignora o profissional Desligado!
+    assert.equal(hosp.chAmbTotal, 40);
+    assert.equal(hosp.qtdPorProfissional, 125); // 250 / 2
+    assert.equal(hosp.valPorProfissional, 1050); // 2100 / 2
+
+    assert.equal(crossMantidos.ociosasSemProducao[0].cnes, '0000001');
+    assert.equal(crossMantidos.semVinculoCnes[0].cnes, '9988776');
+
+    // No escopo 'todas', Clinica Privada entra nas ociosas
+    const crossTodas = Engine.crossWithCnes(qCbo, cnesData, { escopo: 'todas' });
+    assert.equal(crossTodas.resumo.totalOciosas, 2);
+
+    // Raio-X 360 da Unidade: Hospital tem 225125 (conforme), 223505 (ocioso no SIA) e 225320 (produziu sem vinculo no CNES)
+    const qUni = Engine.queryEntity(data, { type: 'unidade', code: 'u_2453541' });
+    const crossUni = Engine.crossWithCnes(qUni, cnesData, { escopo: 'mantidos' });
+    assert.equal(crossUni.disponivel, true);
+    assert.equal(crossUni.cbosConformes.length, 1);
+    assert.equal(crossUni.cbosConformes[0].cbo, '225125');
+    assert.equal(crossUni.cbosOciososSemProducao.length, 1);
+    assert.equal(crossUni.cbosOciososSemProducao[0].cbo, '223505');
+    assert.equal(crossUni.cbosSemVinculoCnes.length, 1);
+    assert.equal(crossUni.cbosSemVinculoCnes[0].cbo, '225320');
+});
+
+test('ExploradorModule: aba Cruzamento CNES + exportPDF e exportExcel com cabecalhos oficiais', async () => {
+    const engineCode = fs.readFileSync(enginePath, 'utf8');
+    const moduleCode = fs.readFileSync(modulePath, 'utf8');
+
+    const makeEl = (id) => {
+        const classes = new Set();
+        return {
+            id, value: '', innerHTML: '', textContent: '', dataset: {}, attributes: {},
+            classList: {
+                add(c) { classes.add(c); },
+                remove(c) { classes.delete(c); },
+                toggle(c, force) {
+                    if (force === undefined) { if (classes.has(c)) classes.delete(c); else classes.add(c); }
+                    else if (force) classes.add(c); else classes.delete(c);
+                },
+                contains(c) { return classes.has(c); }
+            },
+            getAttribute(k) { return this.attributes[k] || ''; },
+            setAttribute(k, v) { this.attributes[k] = v; },
+            addEventListener() {},
+            focus() {},
+            closest() { return null; }
+        };
+    };
+
+    const ids = [
+        'btnOpenQuickSearch', 'modalQuickSearch', 'qsSearchInput', 'btnCloseQuickSearch', 'qsResultsList',
+        'expOmniboxInput', 'btnExpOmniboxClear', 'expOmniboxDropdown', 'expEmptyState', 'expResultState',
+        'expFallbackBanner', 'expEntityBanner', 'expKpiGrid', 'expFilterAno', 'expFilterCmp',
+        'expFilterSituacao', 'expDisplayMode', 'expSortBy', 'expUnitSearch', 'btnExpOnlyZerados',
+        'expZeradosCount', 'expTabsContainer', 'expResultBody'
+    ];
+    const elMap = new Map(ids.map(id => [id, makeEl(id)]));
+    elMap.get('modalQuickSearch').classList.add('hidden');
+    elMap.get('expResultState').classList.add('hidden');
+
+    let pdfHeaderCalled = false;
+    let pdfSavedFile = null;
+    let pdfTablesCount = 0;
+    const excelSheets = [];
+    let excelHeaderCalls = 0;
+    let blobDownloaded = false;
+
+    const mockJsPDF = function () {
+        return {
+            internal: { pageSize: { getWidth: () => 297, getHeight: () => 210 } },
+            lastAutoTable: { finalY: 90 },
+            setFillColor() {}, setDrawColor() {}, setTextColor() {}, setFont() {}, setFontSize() {},
+            roundedRect() {}, rect() {}, text() {}, addPage() {},
+            autoTable() { pdfTablesCount++; this.lastAutoTable = { finalY: 120 }; },
+            save(name) { pdfSavedFile = name; }
+        };
+    };
+
+    const mockExcelWorkbook = function () {
+        return {
+            creator: '', lastModifiedBy: '', created: null,
+            addImage: () => 1,
+            addWorksheet(name) {
+                const ws = {
+                    name, rows: [], columns: [],
+                    addRow(r) { this.rows.push(r); return { font: {}, fill: {}, alignment: {}, eachCell() {} }; },
+                    getRow() { return { height: 0, font: {}, fill: {}, alignment: {}, eachCell() {} }; },
+                    getCell() { return { value: null, font: {}, fill: {}, alignment: {}, border: {}, numFmt: '' }; },
+                    getColumn() { return { width: 15, numFmt: '' }; },
+                    mergeCells() {}
+                };
+                excelSheets.push(ws);
+                return ws;
+            },
+            xlsx: {
+                writeBuffer: async () => new Uint8Array([1, 2, 3]).buffer
+            }
+        };
+    };
+
+    const ctx = {
+        console,
+        setTimeout: (fn) => { fn(); return 1; },
+        clearTimeout() {},
+        Blob: function () {},
+        URL: { createObjectURL: () => 'blob:mock', revokeObjectURL() {} },
+        localStorage: { _store: {}, getItem(k) { return this._store[k] || null; }, setItem(k, v) { this._store[k] = String(v); } },
+        document: {
+            body: { classList: { contains: (c) => c === 'logged-in' }, appendChild() {}, removeChild() {} },
+            addEventListener() {},
+            getElementById: (id) => elMap.get(id) || null,
+            querySelectorAll: () => [],
+            createElement: () => ({ href: '', download: '', click() { blobDownloaded = true; } })
+        },
+        APP_STATE: { activeSection: 'explorador', data: buildSampleData() },
+        ArgosCnesBase: buildSampleCnesData(),
+        SIGTAP_TABELA: {
+            '0301010072': { codigo: '0301010072', nome: 'CONSULTA MEDICA EM ATENCAO ESPECIALIZADA', vl_sa: 10, financiamento: '06', complexidade: '2', grupo: '03', subgrupo: '01' }
+        },
+        SIGTAP_SUBGRUPOS: { '0301': 'Consultas / Atendimentos' },
+        CBO_DICTIONARY: { '225125': 'Médico clínico', '223505': 'Enfermeiro', '225320': 'Médico em radiologia' },
+        getSigtapProcedimento(clean) { return this.SIGTAP_TABELA[String(clean || '').replace(/\D/g, '')] || null; },
+        navigateTo() {},
+        showToast() {},
+        jspdf: { jsPDF: mockJsPDF },
+        PDFExport: {
+            async drawUnifiedHeader() { pdfHeaderCalled = true; return { headerBottomY: 36 }; }
+        },
+        ExcelJS: { Workbook: mockExcelWorkbook },
+        ArgosExcelHeader: {
+            registerLogo: () => 1,
+            applyHeader() { excelHeaderCalls++; return { headerRowCount: 5, tableStartRow: 6, lastCol: 7 }; },
+            ensureLogoColumnWidth() {}
+        },
+        fmt: {
+            moeda: (v) => `R$ ${Number(v || 0).toFixed(2)}`,
+            numero: (v) => String(v || 0),
+            pct: (v) => `${Number(v || 0).toFixed(1)}%`
+        }
+    };
+    ctx.window = ctx;
+    vm.createContext(ctx);
+    vm.runInContext(engineCode, ctx);
+    vm.runInContext(moduleCode, ctx);
+
+    ctx.ExploradorModule.init();
+    ctx.ExploradorModule.openEntity('cbo', '225125');
+
+    // Aba Cruzamento CNES deve aparecer e renderizar as 3 categorias
+    assert.match(elMap.get('expTabsContainer').innerHTML, /Cruzamento CNES/);
+    assert.match(elMap.get('expEntityBanner').innerHTML, /exportPDF/);
+    assert.match(elMap.get('expEntityBanner').innerHTML, /exportExcel/);
+
+    ctx.ExploradorModule.setTab('cnes');
+    const cnesHtml = elMap.get('expResultBody').innerHTML;
+    assert.match(cnesHtml, /UBS CENTRO SEM PRODUCAO/);
+    assert.match(cnesHtml, /POLICLINICA MUNICIPAL/);
+    assert.match(cnesHtml, /HOSPITAL MUNICIPAL LAURA VASCONCELOS/);
+
+    // Exportar PDF
+    await ctx.ExploradorModule.exportPDF();
+    assert.equal(pdfHeaderCalled, true);
+    assert.ok(pdfTablesCount >= 2);
+    assert.match(String(pdfSavedFile || ''), /ARGOS_RaioX_CBO_225125/i);
+
+    // Exportar Excel
+    await ctx.ExploradorModule.exportExcel();
+    assert.equal(blobDownloaded, true);
+    assert.ok(excelHeaderCalls >= 3);
+    assert.equal(excelSheets.some(s => s.name === 'Resumo_e_Unidades'), true);
+    assert.equal(excelSheets.some(s => s.name === 'Matriz_Mes_a_Mes'), true);
+    assert.equal(excelSheets.some(s => s.name === 'Auditoria_SIA_x_CNES'), true);
+});

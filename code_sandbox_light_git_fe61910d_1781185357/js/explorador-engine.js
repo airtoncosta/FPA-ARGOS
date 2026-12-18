@@ -1165,15 +1165,414 @@
         };
     }
 
+    function normalizeCnesCode(cnes) {
+        const digits = String(cnes || '').replace(/\D/g, '');
+        return digits ? digits.padStart(7, '0') : '';
+    }
+
+    function isProfissionalAtivoCnes(prof) {
+        if (!prof || typeof prof !== 'object') return false;
+        const sit = normalizeText(prof.situacao || '');
+        if (sit.includes('DESLIG') || sit.includes('INATIV') || sit.includes('BAIXAD')) return false;
+        return true;
+    }
+
+    function defaultIsUnidadeMantida(est) {
+        if (!est) return false;
+        if (root && root.CnesModule && typeof root.CnesModule.isUnidadeMantidaMunicipal === 'function') {
+            try {
+                return Boolean(root.CnesModule.isUnidadeMantidaMunicipal(est));
+            } catch (_e) {}
+        }
+        const rz = normalizeText(est.razaoSocial || '');
+        return rz.includes('PREFEITURA') || rz.includes('PRFEITURA') || rz.includes('PREEFEITURA') ||
+            rz.includes('MUNICIPIO DE') || rz.includes('FUNDO MUNICIPAL DE SAUDE');
+    }
+
+    function dedupeProfissionaisCnes(list) {
+        const seen = new Map();
+        (list || []).forEach(p => {
+            const cns = String(p.cns || p.cnsMaster || '').replace(/\D/g, '');
+            const cbo = normalizeCboCode(p.cbo || '');
+            const nome = String(p.nome || '').trim();
+            const key = `${cns || normalizeText(nome)}::${cbo}`;
+            const existing = seen.get(key);
+            if (!existing) {
+                seen.set(key, {
+                    nome: nome || 'Profissional sem nome',
+                    cns,
+                    cbo,
+                    chAmb: Number(p.chAmb || 0),
+                    chHosp: Number(p.chHosp || 0),
+                    chTotal: Number(p.chTotal || (Number(p.chAmb || 0) + Number(p.chHosp || 0) + Number(p.chOutros || 0))),
+                    tipoVinculo: String(p.tipoVinculo || p.vinculacao || '').trim(),
+                    portaria134: String(p.portaria134 || '').trim()
+                });
+            } else {
+                existing.chAmb += Number(p.chAmb || 0);
+                existing.chHosp += Number(p.chHosp || 0);
+                existing.chTotal += Number(p.chTotal || 0);
+            }
+        });
+        return Array.from(seen.values()).sort((a, b) => (b.chAmb - a.chAmb) || a.nome.localeCompare(b.nome));
+    }
+
+    /**
+     * Cruzamento SIA/SUS × CNES Oficial para auditoria de ociosidade, conformidade e produtividade.
+     */
+    function crossWithCnes(queryResult, cnesData, options = {}) {
+        const escopo = options.escopo === 'todas' ? 'todas' : 'mantidos';
+        const isMantidaFn = typeof options.isUnidadeMantida === 'function' ? options.isUnidadeMantida : defaultIsUnidadeMantida;
+
+        const estabs = Array.isArray(cnesData)
+            ? cnesData
+            : (cnesData && Array.isArray(cnesData.estabelecimentos) ? cnesData.estabelecimentos : []);
+        const competenciaCnes = (cnesData && !Array.isArray(cnesData))
+            ? String(cnesData.competencia || cnesData.competenciaPadrao || '')
+            : '';
+
+        if (!queryResult || !queryResult.target || estabs.length === 0) {
+            return {
+                disponivel: false,
+                escopo,
+                competenciaCnes,
+                resumo: {
+                    totalConformes: 0,
+                    totalOciosas: 0,
+                    totalSemVinculo: 0,
+                    totalProfissionaisCnes: 0,
+                    chAmbTotalCnes: 0,
+                    competenciaCnes,
+                    escopo
+                },
+                conformes: [],
+                ociosasSemProducao: [],
+                semVinculoCnes: [],
+                porCnes: {},
+                cbosConformes: [],
+                cbosOciososSemProducao: [],
+                cbosSemVinculoCnes: []
+            };
+        }
+
+        const targetType = queryResult.target.type;
+        const targetCode = String(queryResult.target.code || '').trim();
+
+        // Caso especial: Raio-X 360° da Unidade -> cruzar CBOs lotados no CNES da unidade vs CBOs com produção no SIA
+        if (targetType === 'unidade') {
+            const targetCnes = normalizeCnesCode((queryResult.target.meta && queryResult.target.meta.cnes) || targetCode);
+            const est = estabs.find(e => {
+                if (normalizeCnesCode(e.cnes) === targetCnes) return true;
+                if (Array.isArray(e.aliases)) return e.aliases.some(a => normalizeCnesCode(a) === targetCnes);
+                return false;
+            });
+
+            const cnesByCbo = new Map();
+            if (est && Array.isArray(est.profissionais)) {
+                est.profissionais.forEach(p => {
+                    if (!isProfissionalAtivoCnes(p)) return;
+                    const cbo = normalizeCboCode(p.cbo);
+                    if (!cbo) return;
+                    if (!cnesByCbo.has(cbo)) cnesByCbo.set(cbo, []);
+                    cnesByCbo.get(cbo).push(p);
+                });
+            }
+
+            const siaByCbo = new Map();
+            (queryResult.cbosUnidade || []).forEach(c => {
+                siaByCbo.set(normalizeCboCode(c.code), c);
+            });
+
+            const cbosConformes = [];
+            const cbosOciososSemProducao = [];
+            const cbosSemVinculoCnes = [];
+            let totalProfs = 0;
+            let totalChAmb = 0;
+
+            cnesByCbo.forEach((rawProfs, cbo) => {
+                const profs = dedupeProfissionaisCnes(rawProfs);
+                const chAmbTotal = profs.reduce((s, p) => s + p.chAmb, 0);
+                const chTotal = profs.reduce((s, p) => s + p.chTotal, 0);
+                totalProfs += profs.length;
+                totalChAmb += chAmbTotal;
+
+                const sia = siaByCbo.get(cbo);
+                if (sia && (sia.qtdAprovada > 0 || sia.valAprovado > 0 || sia.qtdApresentada > 0)) {
+                    cbosConformes.push({
+                        cbo,
+                        descricao: sia.label || resolveCboDesc(cbo),
+                        status: 'CONFORME',
+                        qtdProfissionais: profs.length,
+                        chAmbTotal,
+                        chTotal,
+                        qtdAprovada: sia.qtdAprovada,
+                        valAprovado: sia.valAprovado,
+                        valGlosado: sia.valGlosado,
+                        qtdPorProfissional: profs.length > 0 ? round2(sia.qtdAprovada / profs.length) : 0,
+                        valPorProfissional: profs.length > 0 ? round2(sia.valAprovado / profs.length) : 0,
+                        profissionais: profs
+                    });
+                } else {
+                    cbosOciososSemProducao.push({
+                        cbo,
+                        descricao: resolveCboDesc(cbo),
+                        status: 'OCIOSO_SEM_PRODUCAO',
+                        qtdProfissionais: profs.length,
+                        chAmbTotal,
+                        chTotal,
+                        qtdAprovada: 0,
+                        valAprovado: 0,
+                        valGlosado: 0,
+                        profissionais: profs
+                    });
+                }
+            });
+
+            siaByCbo.forEach((sia, cbo) => {
+                if (!cnesByCbo.has(cbo)) {
+                    cbosSemVinculoCnes.push({
+                        cbo,
+                        descricao: sia.label || resolveCboDesc(cbo),
+                        status: 'SEM_VINCULO_CNES',
+                        qtdProfissionais: 0,
+                        chAmbTotal: 0,
+                        chTotal: 0,
+                        qtdAprovada: sia.qtdAprovada,
+                        valAprovado: sia.valAprovado,
+                        valGlosado: sia.valGlosado,
+                        profissionais: []
+                    });
+                }
+            });
+
+            cbosConformes.sort((a, b) => (b.valAprovado - a.valAprovado) || (b.qtdAprovada - a.qtdAprovada));
+            cbosOciososSemProducao.sort((a, b) => (b.qtdProfissionais - a.qtdProfissionais) || (b.chAmbTotal - a.chAmbTotal));
+            cbosSemVinculoCnes.sort((a, b) => (b.valAprovado - a.valAprovado) || (b.qtdAprovada - a.qtdAprovada));
+
+            return {
+                disponivel: Boolean(est),
+                escopo,
+                competenciaCnes,
+                resumo: {
+                    totalConformes: cbosConformes.length,
+                    totalOciosas: cbosOciososSemProducao.length,
+                    totalSemVinculo: cbosSemVinculoCnes.length,
+                    totalProfissionaisCnes: totalProfs,
+                    chAmbTotalCnes: totalChAmb,
+                    competenciaCnes,
+                    escopo
+                },
+                conformes: [],
+                ociosasSemProducao: [],
+                semVinculoCnes: [],
+                porCnes: {},
+                cbosConformes,
+                cbosOciososSemProducao,
+                cbosSemVinculoCnes
+            };
+        }
+
+        // Cruzamento para CBO ou Família CBO (ou Procedimento/Subgrupo usando os CBOs executores)
+        const cboMatcher = (cboRaw) => {
+            const c = normalizeCboCode(cboRaw);
+            if (!c) return false;
+            if (targetType === 'cbo') return c === normalizeCboCode(targetCode);
+            if (targetType === 'cbo_familia') return c.startsWith(normalizeCboCode(targetCode));
+            return false;
+        };
+
+        if (targetType !== 'cbo' && targetType !== 'cbo_familia') {
+            return {
+                disponivel: false,
+                escopo,
+                competenciaCnes,
+                resumo: {
+                    totalConformes: 0, totalOciosas: 0, totalSemVinculo: 0,
+                    totalProfissionaisCnes: 0, chAmbTotalCnes: 0, competenciaCnes, escopo
+                },
+                conformes: [],
+                ociosasSemProducao: [],
+                semVinculoCnes: [],
+                porCnes: {},
+                cbosConformes: [],
+                cbosOciososSemProducao: [],
+                cbosSemVinculoCnes: []
+            };
+        }
+
+        // 1. Mapear unidades do SIA por CNES normalizado
+        const siaUnitByCnes = new Map();
+        (queryResult.unidades || []).forEach(u => {
+            const cnes = normalizeCnesCode(u.cnes || u.uId);
+            if (cnes) siaUnitByCnes.set(cnes, u);
+        });
+
+        // 2. Mapear estabelecimentos CNES que possuem profissionais ativos no CBO
+        const cnesMatchByCnes = new Map();
+        estabs.forEach(est => {
+            if (!est) return;
+            const cnes = normalizeCnesCode(est.cnes);
+            if (!cnes) return;
+            const rawProfs = Array.isArray(est.profissionais)
+                ? est.profissionais.filter(p => isProfissionalAtivoCnes(p) && cboMatcher(p.cbo))
+                : [];
+            if (rawProfs.length === 0) return;
+
+            const profs = dedupeProfissionaisCnes(rawProfs);
+            const chAmbTotal = profs.reduce((s, p) => s + p.chAmb, 0);
+            const chTotal = profs.reduce((s, p) => s + p.chTotal, 0);
+            const mantida = isMantidaFn(est);
+
+            const entry = {
+                cnes,
+                nome: String(est.nomeFantasia || est.nome || est.razaoSocial || `CNES ${cnes}`).trim(),
+                razaoSocial: String(est.razaoSocial || '').trim(),
+                tipoUnidade: String(est.tipoUnidade || '').trim(),
+                mantida,
+                qtdProfissionais: profs.length,
+                chAmbTotal,
+                chTotal,
+                profissionais: profs
+            };
+            cnesMatchByCnes.set(cnes, entry);
+            if (Array.isArray(est.aliases)) {
+                est.aliases.forEach(a => {
+                    const aliasCnes = normalizeCnesCode(a);
+                    if (aliasCnes && !cnesMatchByCnes.has(aliasCnes)) {
+                        cnesMatchByCnes.set(aliasCnes, entry);
+                    }
+                });
+            }
+        });
+
+        // 3. Classificar Conformes, Ociosas sem Produção e Sem Vínculo CNES
+        const conformes = [];
+        const ociosasSemProducao = [];
+        const semVinculoCnes = [];
+        const porCnes = {};
+        const matchedCanonicalCnes = new Set();
+
+        siaUnitByCnes.forEach((siaU, cnes) => {
+            const cnesEntry = cnesMatchByCnes.get(cnes);
+            if (cnesEntry) {
+                matchedCanonicalCnes.add(cnesEntry.cnes);
+                const item = {
+                    uId: siaU.uId,
+                    cnes,
+                    nome: siaU.nome || cnesEntry.nome,
+                    status: 'CONFORME',
+                    mantida: cnesEntry.mantida,
+                    qtdProfissionais: cnesEntry.qtdProfissionais,
+                    chAmbTotal: cnesEntry.chAmbTotal,
+                    chTotal: cnesEntry.chTotal,
+                    qtdApresentada: siaU.qtdApresentada,
+                    qtdAprovada: siaU.qtdAprovada,
+                    qtdGlosada: siaU.qtdGlosada,
+                    valApresentado: siaU.valApresentado,
+                    valAprovado: siaU.valAprovado,
+                    valGlosado: siaU.valGlosado,
+                    qtdPorProfissional: cnesEntry.qtdProfissionais > 0 ? round2(siaU.qtdAprovada / cnesEntry.qtdProfissionais) : 0,
+                    valPorProfissional: cnesEntry.qtdProfissionais > 0 ? round2(siaU.valAprovado / cnesEntry.qtdProfissionais) : 0,
+                    profissionais: cnesEntry.profissionais
+                };
+                conformes.push(item);
+                porCnes[cnes] = item;
+            } else {
+                const item = {
+                    uId: siaU.uId,
+                    cnes,
+                    nome: siaU.nome,
+                    status: 'SEM_VINCULO_CNES',
+                    mantida: true,
+                    qtdProfissionais: 0,
+                    chAmbTotal: 0,
+                    chTotal: 0,
+                    qtdApresentada: siaU.qtdApresentada,
+                    qtdAprovada: siaU.qtdAprovada,
+                    qtdGlosada: siaU.qtdGlosada,
+                    valApresentado: siaU.valApresentado,
+                    valAprovado: siaU.valAprovado,
+                    valGlosado: siaU.valGlosado,
+                    qtdPorProfissional: 0,
+                    valPorProfissional: 0,
+                    profissionais: []
+                };
+                semVinculoCnes.push(item);
+                porCnes[cnes] = item;
+            }
+        });
+
+        const seenOciosas = new Set();
+        cnesMatchByCnes.forEach((cnesEntry) => {
+            if (matchedCanonicalCnes.has(cnesEntry.cnes) || seenOciosas.has(cnesEntry.cnes)) return;
+            if (escopo === 'mantidos' && !cnesEntry.mantida) return;
+            seenOciosas.add(cnesEntry.cnes);
+            const item = {
+                uId: 'u_' + cnesEntry.cnes,
+                cnes: cnesEntry.cnes,
+                nome: cnesEntry.nome,
+                tipoUnidade: cnesEntry.tipoUnidade,
+                status: 'OCIOSO_SEM_PRODUCAO',
+                mantida: cnesEntry.mantida,
+                qtdProfissionais: cnesEntry.qtdProfissionais,
+                chAmbTotal: cnesEntry.chAmbTotal,
+                chTotal: cnesEntry.chTotal,
+                qtdApresentada: 0,
+                qtdAprovada: 0,
+                qtdGlosada: 0,
+                valApresentado: 0,
+                valAprovado: 0,
+                valGlosado: 0,
+                qtdPorProfissional: 0,
+                valPorProfissional: 0,
+                profissionais: cnesEntry.profissionais
+            };
+            ociosasSemProducao.push(item);
+            porCnes[cnesEntry.cnes] = item;
+        });
+
+        conformes.sort((a, b) => (b.valAprovado - a.valAprovado) || (b.qtdAprovada - a.qtdAprovada));
+        ociosasSemProducao.sort((a, b) => (b.qtdProfissionais - a.qtdProfissionais) || (b.chAmbTotal - a.chAmbTotal) || a.nome.localeCompare(b.nome));
+        semVinculoCnes.sort((a, b) => (b.valAprovado - a.valAprovado) || (b.qtdAprovada - a.qtdAprovada));
+
+        const allCnesMatched = [...conformes, ...ociosasSemProducao];
+        const totalProfissionaisCnes = allCnesMatched.reduce((s, u) => s + u.qtdProfissionais, 0);
+        const chAmbTotalCnes = allCnesMatched.reduce((s, u) => s + u.chAmbTotal, 0);
+
+        return {
+            disponivel: true,
+            escopo,
+            competenciaCnes,
+            resumo: {
+                totalConformes: conformes.length,
+                totalOciosas: ociosasSemProducao.length,
+                totalSemVinculo: semVinculoCnes.length,
+                totalProfissionaisCnes,
+                chAmbTotalCnes,
+                competenciaCnes,
+                escopo
+            },
+            conformes,
+            ociosasSemProducao,
+            semVinculoCnes,
+            porCnes,
+            cbosConformes: [],
+            cbosOciososSemProducao: [],
+            cbosSemVinculoCnes: []
+        };
+    }
+
     const api = {
         round2,
         normalizeText,
         normalizeProcCode,
+        normalizeCnesCode,
         formatProcCode,
         parseCompetenciaSortValue,
         buildSearchIndex,
         searchIndex,
-        queryEntity
+        queryEntity,
+        crossWithCnes
     };
 
     if (typeof module !== 'undefined' && module.exports) {

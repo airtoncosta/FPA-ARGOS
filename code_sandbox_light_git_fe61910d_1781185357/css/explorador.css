@@ -955,6 +955,109 @@
     gap: 1rem;
 }
 
+/* Fase 2: Botões de Exportação PDF/Excel no Banner e Cruzamento SIA × CNES */
+.exp-entity-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+
+.btn-exp-export {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.38rem 0.78rem;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    font-size: 0.76rem;
+    font-weight: 700;
+    cursor: pointer;
+    color: #ffffff;
+    transition: transform var(--transition), filter var(--transition), background var(--transition);
+    white-space: nowrap;
+}
+
+.btn-exp-export:hover {
+    transform: translateY(-1px);
+    filter: brightness(1.08);
+}
+
+.btn-exp-pdf {
+    background: #b91c1c;
+    border-color: rgba(254, 202, 202, 0.45);
+}
+
+.btn-exp-excel {
+    background: #15803d;
+    border-color: rgba(187, 247, 208, 0.45);
+}
+
+.exp-cnes-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    background: var(--white);
+    border: 1px solid var(--gray-200);
+    border-radius: var(--radius);
+    padding: 0.75rem 1rem;
+    margin-bottom: 1rem;
+    box-shadow: var(--shadow-sm);
+}
+
+.exp-cnes-filter-pills,
+.exp-cnes-scope-wrap,
+.exp-cnes-scope-toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+}
+
+.exp-cnes-comp-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.26rem 0.65rem;
+    border-radius: 999px;
+    background: #eff6ff;
+    color: #1e40af;
+    border: 1px solid #bfdbfe;
+    font-size: 0.72rem;
+    font-weight: 700;
+}
+
+.exp-cnes-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.28rem;
+    padding: 0.14rem 0.48rem;
+    border-radius: 999px;
+    font-size: 0.69rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.exp-cnes-ok {
+    background: #dcfce7;
+    color: #166534;
+    border: 1px solid #bbf7d0;
+}
+
+.exp-cnes-ocioso {
+    background: #fef3c7;
+    color: #92400e;
+    border: 1px solid #fde68a;
+}
+
+.exp-cnes-risco {
+    background: #fee2e2;
+    color: #991b1b;
+    border: 1px solid #fecaca;
+}
+
 @media (max-width: 768px) {
     .btn-quick-search-header span,
     .btn-quick-search-header kbd {

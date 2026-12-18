@@ -38,6 +38,12 @@ window.ExploradorModule = (function () {
             unitSearch: ''
         },
         expandedUnits: new Set(),
+        cnesData: null,
+        cnesLoading: false,
+        cnesEscopo: 'mantidos', // 'mantidos' | 'todas'
+        cnesFilter: 'all', // 'all' | 'ociosas' | 'sem_vinculo' | 'conformes'
+        expandedCnesKeys: new Set(),
+        lastCnesCross: null,
         charts: {
             temporal: null,
             topUnidades: null
@@ -63,6 +69,164 @@ window.ExploradorModule = (function () {
     function fmtPct(v) {
         if (window.fmt && typeof window.fmt.pct === 'function') return window.fmt.pct(v);
         return Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%';
+    }
+
+    function fmtCompetenciaCnes(compStr) {
+        const s = String(compStr || '').replace(/\D/g, '');
+        if (s.length === 6) return `${s.slice(4, 6)}/${s.slice(0, 4)}`;
+        return String(compStr || 'N/I');
+    }
+
+    function mascararCns(cns) {
+        const num = String(cns || '').replace(/\D/g, '');
+        if (num.length === 15) return `${num.slice(0, 3)}*********${num.slice(-3)}`;
+        return num || '—';
+    }
+
+    function sanitizeFilenamePart(str) {
+        return String(str || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/[^a-zA-Z0-9_-]+/g, '_')
+            .replace(/^_+|_+$/g, '')
+            .slice(0, 40) || 'ARGOS';
+    }
+
+    function getSyncCnesData() {
+        const base = getBaseData();
+        const activeMun = window.ExploradorEngine
+            ? window.ExploradorEngine.normalizeText((base && base.municipio) || '')
+            : String((base && base.municipio) || '').toUpperCase().trim();
+
+        const matchesMun = (cnesObj) => {
+            if (!cnesObj) return false;
+            if (!activeMun) return true;
+            const cMun = window.ExploradorEngine
+                ? window.ExploradorEngine.normalizeText(cnesObj.municipio || '')
+                : String(cnesObj.municipio || '').toUpperCase().trim();
+            return !cMun || cMun === activeMun || cMun.includes(activeMun) || activeMun.includes(cMun);
+        };
+
+        if (window.CnesModule && typeof window.CnesModule.getEstabelecimentos === 'function') {
+            const estabs = window.CnesModule.getEstabelecimentos();
+            if (Array.isArray(estabs) && estabs.length > 0) {
+                const munInfo = typeof window.CnesModule.getMunicipioAtivo === 'function' ? window.CnesModule.getMunicipioAtivo() : {};
+                const cand = {
+                    municipio: munInfo.municipio || '',
+                    uf: munInfo.uf || '',
+                    competencia: typeof window.CnesModule.getCompetenciaAtiva === 'function' ? window.CnesModule.getCompetenciaAtiva() : '',
+                    estabelecimentos: estabs
+                };
+                if (matchesMun(cand)) return cand;
+            }
+        }
+        if (window.ArgosCnesBase && Array.isArray(window.ArgosCnesBase.estabelecimentos) && window.ArgosCnesBase.estabelecimentos.length > 0) {
+            if (matchesMun(window.ArgosCnesBase)) return window.ArgosCnesBase;
+        }
+        if (window.BpaModule && window.BpaModule.cnesBaseCache && Array.isArray(window.BpaModule.cnesBaseCache.estabelecimentos) && window.BpaModule.cnesBaseCache.estabelecimentos.length > 0) {
+            if (matchesMun(window.BpaModule.cnesBaseCache)) return window.BpaModule.cnesBaseCache;
+        }
+        if (state.cnesData && Array.isArray(state.cnesData.estabelecimentos) && state.cnesData.estabelecimentos.length > 0) {
+            if (matchesMun(state.cnesData)) return state.cnesData;
+        }
+        return null;
+    }
+
+    async function ensureCnesBase() {
+        const syncData = getSyncCnesData();
+        if (syncData) {
+            state.cnesData = syncData;
+            return syncData;
+        }
+        if (state.cnesLoading || typeof fetch !== 'function') return null;
+
+        const base = getBaseData();
+        const munNorm = window.ExploradorEngine
+            ? window.ExploradorEngine.normalizeText((base && base.municipio) || '')
+            : String((base && base.municipio) || '').toUpperCase().trim();
+        if (munNorm && !munNorm.includes('BACABAL')) {
+            return null;
+        }
+
+        state.cnesLoading = true;
+        try {
+            const headers = {};
+            if (window.SupabaseConfig) {
+                if (typeof window.SupabaseConfig.getClient === 'function') {
+                    const client = window.SupabaseConfig.getClient();
+                    if (client && client.auth && typeof client.auth.getSession === 'function') {
+                        const sessionRes = await client.auth.getSession().catch(() => null);
+                        const token = sessionRes && sessionRes.data && sessionRes.data.session && sessionRes.data.session.access_token;
+                        if (token) headers.Authorization = `Bearer ${token}`;
+                    }
+                }
+                if (!headers.Authorization && typeof window.SupabaseConfig.getAnonKey === 'function') {
+                    const anon = window.SupabaseConfig.getAnonKey();
+                    if (anon) headers.Authorization = `Bearer ${anon}`;
+                }
+            }
+            const res = await fetch('/api/cnes/bacabal', { headers }).catch(() => null);
+            if (res && res.ok) {
+                const txt = await res.text();
+                const parsed = JSON.parse(txt.replace(/^\uFEFF/, ''));
+                if (parsed && Array.isArray(parsed.estabelecimentos) && parsed.estabelecimentos.length > 0) {
+                    state.cnesData = parsed;
+                    window.ArgosCnesBase = parsed;
+                    if (state.selectedTarget && window.APP_STATE && window.APP_STATE.activeSection === 'explorador') {
+                        render();
+                    }
+                    return parsed;
+                }
+            }
+        } catch (_e) {
+            // Falha silenciosa: a aba CNES exibirá aviso amigável
+        } finally {
+            state.cnesLoading = false;
+        }
+        return null;
+    }
+
+    function supportsCnesCross(targetType) {
+        return targetType === 'cbo' || targetType === 'cbo_familia' || targetType === 'unidade';
+    }
+
+    function computeCnesCross(res) {
+        if (!res || !res.target || !supportsCnesCross(res.target.type) || !window.ExploradorEngine || typeof window.ExploradorEngine.crossWithCnes !== 'function') {
+            return null;
+        }
+        const cnesData = getSyncCnesData();
+        if (!cnesData) {
+            ensureCnesBase();
+            return {
+                disponivel: false,
+                escopo: state.cnesEscopo,
+                competenciaCnes: '',
+                resumo: { totalConformes: 0, totalOciosas: 0, totalSemVinculo: 0, totalProfissionaisCnes: 0, chAmbTotalCnes: 0 },
+                conformes: [], ociosasSemProducao: [], semVinculoCnes: [], porCnes: {},
+                cbosConformes: [], cbosOciososSemProducao: [], cbosSemVinculoCnes: []
+            };
+        }
+        return window.ExploradorEngine.crossWithCnes(res, cnesData, { escopo: state.cnesEscopo });
+    }
+
+    function setCnesEscopo(escopo) {
+        state.cnesEscopo = escopo === 'todas' ? 'todas' : 'mantidos';
+        if (state.lastResult) {
+            state.lastCnesCross = computeCnesCross(state.lastResult);
+            renderEntityHeaderAndKpis(state.lastResult);
+            renderResultBody();
+        }
+    }
+
+    function setCnesFilter(filter) {
+        state.cnesFilter = filter || 'all';
+        renderResultBody();
+    }
+
+    function toggleCnesExpand(key) {
+        if (state.expandedCnesKeys.has(key)) state.expandedCnesKeys.delete(key);
+        else state.expandedCnesKeys.add(key);
+        renderResultBody();
     }
 
     function loadRecent() {
@@ -607,6 +771,7 @@ window.ExploradorModule = (function () {
         });
 
         state.lastResult = result;
+        state.lastCnesCross = computeCnesCross(result);
         emptyWrap.classList.add('hidden');
         resultWrap.classList.remove('hidden');
 
@@ -671,9 +836,17 @@ window.ExploradorModule = (function () {
                         ${pills.map(p => `<span class="exp-entity-pill">${esc(p)}</span>`).join('')}
                     </div>
                 </div>
-                <button type="button" class="btn-quick-search-header" onclick="ExploradorModule.openQuickSearch()">
-                    <i class="fas fa-exchange-alt"></i> Trocar consulta <kbd>Ctrl+K</kbd>
-                </button>
+                <div class="exp-entity-actions">
+                    <button type="button" class="btn-exp-export btn-exp-pdf" id="btnExpExportPDF" onclick="ExploradorModule.exportPDF()" title="Exportar Raio-X em PDF institucional">
+                        <i class="fas fa-file-pdf"></i><span>PDF Raio-X</span>
+                    </button>
+                    <button type="button" class="btn-exp-export btn-exp-excel" id="btnExpExportExcel" onclick="ExploradorModule.exportExcel()" title="Exportar planilha estruturada em Excel (.xlsx)">
+                        <i class="fas fa-file-excel"></i><span>Excel (.xlsx)</span>
+                    </button>
+                    <button type="button" class="btn-quick-search-header" onclick="ExploradorModule.openQuickSearch()">
+                        <i class="fas fa-exchange-alt"></i> Trocar consulta <kbd>Ctrl+K</kbd>
+                    </button>
+                </div>
             `;
         }
 
@@ -736,15 +909,25 @@ window.ExploradorModule = (function () {
         const tabsBar = document.getElementById('expTabsContainer');
         if (tabsBar) {
             const isUni = res.target.type === 'unidade';
+            const cnesCross = state.lastCnesCross;
+            const cnesAlerts = cnesCross && cnesCross.disponivel
+                ? (Number(cnesCross.resumo.totalOciosas || 0) + Number(cnesCross.resumo.totalSemVinculo || 0))
+                : 0;
+            const cnesTabLabel = cnesAlerts > 0
+                ? `Cruzamento CNES (${cnesAlerts} alerta${cnesAlerts === 1 ? '' : 's'})`
+                : 'Cruzamento CNES';
+
             const tabs = isUni
                 ? [
                     { id: 'cbos', icon: 'fas fa-user-md', label: `CBOs da Unidade (${res.cbosUnidade.length})` },
                     { id: 'procedimentos', icon: 'fas fa-stethoscope', label: `Procedimentos (${res.procedimentosUnidade.length})` },
+                    { id: 'cnes', icon: 'fas fa-hospital-user', label: cnesTabLabel },
                     { id: 'graficos', icon: 'fas fa-chart-line', label: 'Evolução Mensal' }
                 ]
                 : [
                     { id: 'unidades', icon: 'fas fa-hospital', label: `Unidades (${res.unidades.length})` },
                     { id: 'matriz', icon: 'fas fa-table', label: `Matriz Mês a Mês (${res.competencias.length} comp.)` },
+                    ...(supportsCnesCross(res.target.type) ? [{ id: 'cnes', icon: 'fas fa-hospital-user', label: cnesTabLabel }] : []),
                     { id: 'graficos', icon: 'fas fa-chart-area', label: 'Gráficos' }
                 ];
 
@@ -789,6 +972,8 @@ window.ExploradorModule = (function () {
                 body.innerHTML = renderUnidadeCbosTable(res);
             } else if (state.activeTab === 'procedimentos') {
                 body.innerHTML = renderUnidadeProcsTable(res);
+            } else if (state.activeTab === 'cnes') {
+                body.innerHTML = renderCnesAuditTab(res);
             } else {
                 body.innerHTML = renderChartsHtml(res);
                 setTimeout(() => mountCharts(res), 20);
@@ -800,6 +985,8 @@ window.ExploradorModule = (function () {
             body.innerHTML = renderUnitsAccordionTable(res);
         } else if (state.activeTab === 'matriz') {
             body.innerHTML = renderMatrizMensal(res);
+        } else if (state.activeTab === 'cnes') {
+            body.innerHTML = renderCnesAuditTab(res);
         } else {
             body.innerHTML = renderChartsHtml(res);
             setTimeout(() => mountCharts(res), 20);
@@ -899,14 +1086,27 @@ window.ExploradorModule = (function () {
                 </tr>`;
             }
 
+            const normCnes = window.ExploradorEngine && typeof window.ExploradorEngine.normalizeCnesCode === 'function'
+                ? window.ExploradorEngine.normalizeCnesCode(u.cnes || u.uId)
+                : '';
+            const cnesUnitInfo = (state.lastCnesCross && state.lastCnesCross.disponivel && normCnes && state.lastCnesCross.porCnes)
+                ? state.lastCnesCross.porCnes[normCnes]
+                : null;
+            const cnesInlineBadge = cnesUnitInfo
+                ? (cnesUnitInfo.status === 'CONFORME'
+                    ? `<span class="exp-cnes-badge exp-cnes-ok" title="Lotação confirmada no CNES vigente: ${cnesUnitInfo.qtdProfissionais} profissional(is), ${cnesUnitInfo.chAmbTotal}h amb./sem"><i class="fas fa-check-circle"></i> ${cnesUnitInfo.qtdProfissionais} prof. CNES (${cnesUnitInfo.chAmbTotal}h)</span>`
+                    : `<span class="exp-cnes-badge exp-cnes-risco" title="Produção faturada no SIA sem profissional ativo neste CBO no CNES vigente"><i class="fas fa-exclamation-triangle"></i> Sem vínculo CNES</span>`)
+                : '';
+
             return `<tr class="exp-unit-row" onclick="ExploradorModule.toggleUnitExpand('${esc(u.uId)}')">
                 <td class="text-center fw-bold">
                     <i class="fas fa-chevron-${expanded ? 'down' : 'right'}" style="margin-right:6px; color:var(--sus-blue-mid);"></i>${idx + 1}
                 </td>
                 <td>
                     <strong>${esc(u.nome)}</strong>
-                    <div style="font-size:0.71rem; color:var(--gray-500);">
-                        CNES: ${esc(u.cnes || '—')}
+                    <div style="font-size:0.71rem; color:var(--gray-500); display:flex; align-items:center; gap:0.4rem; flex-wrap:wrap; margin-top:2px;">
+                        <span>CNES: ${esc(u.cnes || '—')}</span>
+                        ${cnesInlineBadge}
                         <button type="button" class="btn-unit-raiox-inline" onclick="event.stopPropagation(); ExploradorModule.selectTarget('unidade', '${esc(u.uId)}')" title="Abrir Raio-X 360° desta unidade">Raio-X 360°</button>
                     </div>
                 </td>
@@ -1139,6 +1339,462 @@ window.ExploradorModule = (function () {
         </div>`;
     }
 
+    function renderCnesAuditTab(res) {
+        const cross = state.lastCnesCross;
+        if (!cross || !cross.disponivel) {
+            return `<div class="table-container" style="padding:2rem; text-align:center; color:var(--gray-500);">
+                <i class="fas fa-hospital-user" style="font-size:1.8rem; color:var(--gray-400); margin-bottom:0.6rem;"></i>
+                <h4 style="color:var(--gray-800); margin-bottom:0.35rem;">Base CNES Oficial não carregada para este município</h4>
+                <p style="font-size:0.83rem; max-width:34rem; margin:0 auto;">Abra a aba <strong>CNES & Vínculos</strong> ou selecione o município com snapshot CNES publicado para cruzar profissionais lotados com a produção SIA/SUS.</p>
+            </div>`;
+        }
+
+        const isUni = res.target.type === 'unidade';
+        const r = cross.resumo;
+        const compLabel = fmtCompetenciaCnes(cross.competenciaCnes);
+
+        const statusBadge = (st) => {
+            if (st === 'CONFORME') return `<span class="exp-cnes-badge exp-cnes-ok"><i class="fas fa-check-circle"></i> Conforme (CNES + SIA)</span>`;
+            if (st === 'OCIOSO_SEM_PRODUCAO') return `<span class="exp-cnes-badge exp-cnes-ocioso"><i class="fas fa-exclamation-circle"></i> Lotado sem Produção</span>`;
+            return `<span class="exp-cnes-badge exp-cnes-risco"><i class="fas fa-exclamation-triangle"></i> Produção sem Vínculo CNES</span>`;
+        };
+
+        const renderProfsSubtable = (profs) => {
+            if (!profs || profs.length === 0) {
+                return `<div style="font-size:0.78rem; color:var(--gray-500); font-style:italic;">Nenhum profissional ativo com este CBO localizado no snapshot CNES vigente.</div>`;
+            }
+            return `<table class="data-table" style="font-size:0.77rem; background:#fff;">
+                <thead>
+                    <tr>
+                        <th>Profissional (CNES)</th>
+                        <th>CNS</th>
+                        <th>CBO</th>
+                        <th class="text-right">CH Amb.</th>
+                        <th class="text-right">CH Total</th>
+                        <th>Vínculo</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${profs.map(p => `
+                        <tr>
+                            <td><strong>${esc(p.nome)}</strong>${p.portaria134 ? ` <span class="exp-cnes-badge exp-cnes-risco" style="font-size:0.64rem;">Portaria 134</span>` : ''}</td>
+                            <td class="mono">${esc(mascararCns(p.cns))}</td>
+                            <td class="mono">${esc(p.cbo)}</td>
+                            <td class="text-right mono">${fmtNum(p.chAmb)}h</td>
+                            <td class="text-right mono">${fmtNum(p.chTotal)}h</td>
+                            <td>${esc(p.tipoVinculo || '—')}</td>
+                        </tr>
+                    `).join('')}
+                </tbody>
+            </table>`;
+        };
+
+        const itemsAll = isUni
+            ? [...cross.cbosOciososSemProducao, ...cross.cbosSemVinculoCnes, ...cross.cbosConformes]
+            : [...cross.ociosasSemProducao, ...cross.semVinculoCnes, ...cross.conformes];
+
+        const filtered = itemsAll.filter(it => {
+            if (state.cnesFilter === 'ociosas') return it.status === 'OCIOSO_SEM_PRODUCAO';
+            if (state.cnesFilter === 'sem_vinculo') return it.status === 'SEM_VINCULO_CNES';
+            if (state.cnesFilter === 'conformes') return it.status === 'CONFORME';
+            return true;
+        });
+
+        const rowsHtml = filtered.length === 0
+            ? `<tr><td colspan="8" style="text-align:center; padding:1.5rem; color:var(--gray-500);">Nenhum registro nesta categoria de auditoria.</td></tr>`
+            : filtered.map((it) => {
+                const key = isUni ? `cbo_${it.cbo}` : `u_${it.cnes}`;
+                const expanded = state.expandedCnesKeys.has(key);
+                const titleHtml = isUni
+                    ? `<strong>CBO ${esc(it.cbo)}</strong> — ${esc(it.descricao)}`
+                    : `<strong>${esc(it.nome)}</strong><div style="font-size:0.71rem; color:var(--gray-500);">CNES: ${esc(it.cnes)}${it.tipoUnidade ? ` · ${esc(it.tipoUnidade)}` : ''}</div>`;
+
+                const drillRow = expanded
+                    ? `<tr><td colspan="8" class="exp-drilldown-cell">
+                        <div class="exp-drilldown-wrap">
+                            <div class="exp-drilldown-block">
+                                <h5><i class="fas fa-id-badge"></i> Profissionais Ativos no CNES (${(it.profissionais || []).length})</h5>
+                                ${renderProfsSubtable(it.profissionais)}
+                            </div>
+                        </div>
+                    </td></tr>`
+                    : '';
+
+                return `<tr class="exp-unit-row" onclick="ExploradorModule.toggleCnesExpand('${esc(key)}')">
+                    <td><i class="fas fa-chevron-${expanded ? 'down' : 'right'}" style="margin-right:6px; color:var(--sus-blue-mid);"></i>${statusBadge(it.status)}</td>
+                    <td>${titleHtml}</td>
+                    <td class="text-right mono fw-bold">${fmtNum(it.qtdProfissionais)}</td>
+                    <td class="text-right mono">${fmtNum(it.chAmbTotal)}h</td>
+                    <td class="text-right mono">${fmtNum(it.qtdAprovada)}</td>
+                    <td class="text-right mono fw-bold">${fmtMoeda(it.valAprovado)}</td>
+                    <td class="text-right mono">${it.qtdProfissionais > 0 ? fmtNum(it.qtdPorProfissional || 0) : '—'}</td>
+                    <td class="text-right mono">${it.qtdProfissionais > 0 ? fmtMoeda(it.valPorProfissional || 0) : '—'}</td>
+                </tr>${drillRow}`;
+            }).join('');
+
+        return `
+            <div class="exp-cnes-toolbar">
+                <div class="exp-cnes-filter-pills">
+                    <button type="button" class="exp-chip ${state.cnesFilter === 'all' ? 'active' : ''}" onclick="ExploradorModule.setCnesFilter('all')">Todos (${itemsAll.length})</button>
+                    <button type="button" class="exp-chip ${state.cnesFilter === 'ociosas' ? 'active' : ''}" onclick="ExploradorModule.setCnesFilter('ociosas')">
+                        <i class="fas fa-exclamation-circle" style="color:#d97706;"></i> Lotados sem Produção (${r.totalOciosas})
+                    </button>
+                    <button type="button" class="exp-chip ${state.cnesFilter === 'sem_vinculo' ? 'active' : ''}" onclick="ExploradorModule.setCnesFilter('sem_vinculo')">
+                        <i class="fas fa-exclamation-triangle" style="color:#dc2626;"></i> Sem Vínculo CNES (${r.totalSemVinculo})
+                    </button>
+                    <button type="button" class="exp-chip ${state.cnesFilter === 'conformes' ? 'active' : ''}" onclick="ExploradorModule.setCnesFilter('conformes')">
+                        <i class="fas fa-check-circle" style="color:#16a34a;"></i> Conformes (${r.totalConformes})
+                    </button>
+                </div>
+                <div class="exp-cnes-scope-wrap">
+                    <span class="exp-cnes-comp-pill"><i class="fas fa-calendar-check"></i> CNES ${esc(compLabel)}</span>
+                    ${!isUni ? `
+                    <div class="exp-cnes-scope-toggle">
+                        <button type="button" class="exp-chip ${state.cnesEscopo === 'mantidos' ? 'active' : ''}" onclick="ExploradorModule.setCnesEscopo('mantidos')">Unidades Mantidas</button>
+                        <button type="button" class="exp-chip ${state.cnesEscopo === 'todas' ? 'active' : ''}" onclick="ExploradorModule.setCnesEscopo('todas')">Todas do CNES</button>
+                    </div>` : ''}
+                </div>
+            </div>
+
+            <div class="exp-kpi-grid" style="margin-bottom:1rem;">
+                <div class="exp-kpi-card">
+                    <span class="exp-kpi-label">Conformes (CNES + SIA)</span>
+                    <span class="exp-kpi-value" style="color:#15803d;">${fmtNum(r.totalConformes)}</span>
+                    <span class="exp-kpi-sub">${isUni ? 'CBOs lotados com produção' : 'Unidades lotadas com produção'}</span>
+                </div>
+                <div class="exp-kpi-card">
+                    <span class="exp-kpi-label">Lotados sem Produção</span>
+                    <span class="exp-kpi-value" style="color:#b45309;">${fmtNum(r.totalOciosas)}</span>
+                    <span class="exp-kpi-sub">Alerta de ociosidade / BPA não enviado</span>
+                </div>
+                <div class="exp-kpi-card">
+                    <span class="exp-kpi-label">Produção sem Vínculo CNES</span>
+                    <span class="exp-kpi-value" style="color:#b91c1c;">${fmtNum(r.totalSemVinculo)}</span>
+                    <span class="exp-kpi-sub">Risco de glosa / cadastro desatualizado</span>
+                </div>
+                <div class="exp-kpi-card">
+                    <span class="exp-kpi-label">Força de Trabalho no CNES</span>
+                    <span class="exp-kpi-value" style="color:var(--sus-blue);">${fmtNum(r.totalProfissionaisCnes)} prof.</span>
+                    <span class="exp-kpi-sub">${fmtNum(r.chAmbTotalCnes)}h ambulatoriais/sem</span>
+                </div>
+            </div>
+
+            <div class="table-container">
+                <div class="table-header-bar">
+                    <span><i class="fas fa-hospital-user"></i> Auditoria SIA × CNES — Clique em uma linha para inspecionar os profissionais lotados no CNES</span>
+                </div>
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Status Auditoria</th>
+                            <th>${isUni ? 'CBO / Ocupação' : 'Unidade / CNES'}</th>
+                            <th class="text-right">Prof. CNES</th>
+                            <th class="text-right">CH Amb.</th>
+                            <th class="text-right">Qtd. SIA</th>
+                            <th class="text-right">Valor SIA (R$)</th>
+                            <th class="text-right">Qtd/Prof</th>
+                            <th class="text-right">R$/Prof</th>
+                        </tr>
+                    </thead>
+                    <tbody>${rowsHtml}</tbody>
+                </table>
+            </div>
+        `;
+    }
+
+    async function exportPDF() {
+        if (!window.jspdf || !window.jspdf.jsPDF) {
+            if (typeof window.showToast === 'function') window.showToast('Biblioteca jsPDF não carregada.', 'error');
+            return;
+        }
+        const res = state.lastResult;
+        if (!res) {
+            if (typeof window.showToast === 'function') window.showToast('Selecione um CBO, Procedimento, Subgrupo ou Unidade antes de exportar.', 'warning');
+            return;
+        }
+
+        const base = getBaseData() || {};
+        const cross = state.lastCnesCross;
+        const doc = new window.jspdf.jsPDF('l', 'mm', 'a4');
+        const pageW = doc.internal.pageSize.getWidth();
+        const margin = 12;
+        const t = res.target;
+        const tipoLabel = TYPE_LABELS[t.type] || String(t.type || '').toUpperCase();
+
+        const extraFilterParts = [
+            `Consulta: ${tipoLabel} ${t.code} — ${t.title}`,
+            state.filters.ano !== 'all' ? `Ano: ${state.filters.ano}` : '',
+            state.filters.competencia !== 'all' ? `Competência: ${state.filters.competencia}` : '',
+            state.filters.situacao !== 'all' ? `Situação: ${state.filters.situacao}` : ''
+        ].filter(Boolean).join(' | ');
+
+        let curY = 38;
+        if (window.PDFExport && typeof window.PDFExport.drawUnifiedHeader === 'function') {
+            const hInfo = await window.PDFExport.drawUnifiedHeader(
+                doc,
+                base,
+                `RAIO-X MULTIDIMENSIONAL — ${tipoLabel}`,
+                pageW,
+                margin,
+                { customLine3: `${t.code} — ${t.title}`, extraFilterText: extraFilterParts }
+            );
+            curY = Math.max(36, (hInfo && hInfo.headerBottomY ? hInfo.headerBottomY : 34) + 5);
+        }
+
+        // Resumo KPIs
+        const r = res.resumo;
+        doc.autoTable({
+            startY: curY,
+            margin: { left: margin, right: margin },
+            head: [['Unidades c/ Produção', 'Qtd. Apresentada', 'Qtd. Aprovada', 'Valor Aprovado (R$)', 'Glosa (R$)', '% Aprovação']],
+            body: [[
+                `${r.totalUnidadesComProducao} de ${r.totalUnidadesBase}`,
+                fmtNum(r.qtdApresentada),
+                fmtNum(r.qtdAprovada),
+                fmtMoeda(r.valAprovado),
+                fmtMoeda(r.valGlosado),
+                fmtPct(r.pctAprovacaoVal)
+            ]],
+            styles: { fontSize: 8.5, halign: 'center' },
+            headStyles: { fillColor: [10, 75, 140], textColor: 255, fontStyle: 'bold' }
+        });
+
+        curY = (doc.lastAutoTable ? doc.lastAutoTable.finalY : curY + 20) + 6;
+
+        // Tabela 1: Unidades (ou CBOs se Unidade)
+        if (t.type === 'unidade') {
+            doc.autoTable({
+                startY: curY,
+                margin: { left: margin, right: margin },
+                head: [['#', 'CBO', 'Ocupação', 'Procs', 'Qtd. Aprovada', 'Valor Aprovado', 'Glosa (R$)']],
+                body: (res.cbosUnidade || []).map((c, i) => [
+                    i + 1, c.code, c.label, fmtNum(c.qtdProcedimentos), fmtNum(c.qtdAprovada), fmtMoeda(c.valAprovado), fmtMoeda(c.valGlosado)
+                ]),
+                styles: { fontSize: 7.5 },
+                headStyles: { fillColor: [21, 101, 192], textColor: 255 }
+            });
+        } else {
+            const unidades = sortUnits(res.unidades);
+            const hasCnes = Boolean(cross && cross.disponivel);
+            const headRow = hasCnes
+                ? ['#', 'CNES', 'Unidade', 'Qtd. Aprovada', 'Valor Aprovado', 'Glosa (R$)', '% Part.', 'CNES Prof./Status']
+                : ['#', 'CNES', 'Unidade', 'Qtd. Aprovada', 'Valor Aprovado', 'Glosa (R$)', '% Part.', 'Freq.'];
+
+            const bodyRows = unidades.map((u, i) => {
+                const cnesKey = window.ExploradorEngine.normalizeCnesCode(u.cnes || u.uId);
+                const cInfo = hasCnes && cross.porCnes ? cross.porCnes[cnesKey] : null;
+                const lastCol = hasCnes
+                    ? (cInfo && cInfo.status === 'CONFORME' ? `${cInfo.qtdProfissionais} prof. (${cInfo.chAmbTotal}h)` : 'Sem vínculo CNES')
+                    : `${u.mesesComProducao}/${res.competencias.length}m`;
+                return [
+                    i + 1,
+                    u.cnes || '—',
+                    u.nome,
+                    fmtNum(u.qtdAprovada),
+                    fmtMoeda(u.valAprovado),
+                    fmtMoeda(u.valGlosado),
+                    fmtPct(u.pctParticipacaoVal),
+                    lastCol
+                ];
+            });
+
+            doc.autoTable({
+                startY: curY,
+                margin: { left: margin, right: margin },
+                head: [headRow],
+                body: bodyRows,
+                styles: { fontSize: 7.5 },
+                headStyles: { fillColor: [21, 101, 192], textColor: 255 }
+            });
+
+            // Tabela 2: Matriz Mês a Mês
+            if (res.competencias && res.competencias.length > 0 && unidades.length > 0) {
+                curY = (doc.lastAutoTable ? doc.lastAutoTable.finalY : curY + 30) + 8;
+                if (curY > 165) { doc.addPage(); curY = 18; }
+                const cmps = res.competencias.slice(-10);
+                const matHead = ['Unidade', ...cmps, 'Total (R$)'];
+                const matBody = unidades.map(u => [
+                    u.nome,
+                    ...cmps.map(c => {
+                        const cell = u.porCompetencia && u.porCompetencia[c];
+                        return cell ? `${fmtMoeda(cell.valAprovado)} (${fmtNum(cell.qtdAprovada)})` : '—';
+                    }),
+                    fmtMoeda(u.valAprovado)
+                ]);
+                doc.autoTable({
+                    startY: curY,
+                    margin: { left: margin, right: margin },
+                    head: [matHead],
+                    body: matBody,
+                    styles: { fontSize: 6.8 },
+                    headStyles: { fillColor: [15, 76, 129], textColor: 255 }
+                });
+            }
+        }
+
+        // Tabela 3: Auditoria SIA × CNES (Ociosas + Sem Vínculo)
+        if (cross && cross.disponivel) {
+            const auditRows = t.type === 'unidade'
+                ? [...cross.cbosOciososSemProducao, ...cross.cbosSemVinculoCnes]
+                : [...cross.ociosasSemProducao, ...cross.semVinculoCnes];
+
+            if (auditRows.length > 0) {
+                curY = (doc.lastAutoTable ? doc.lastAutoTable.finalY : curY + 30) + 8;
+                if (curY > 165) { doc.addPage(); curY = 18; }
+                doc.autoTable({
+                    startY: curY,
+                    margin: { left: margin, right: margin },
+                    head: [['Auditoria SIA × CNES', t.type === 'unidade' ? 'CBO' : 'CNES / Unidade', 'Prof. CNES', 'CH Amb.', 'Qtd. SIA', 'Valor SIA']],
+                    body: auditRows.map(it => [
+                        it.status === 'OCIOSO_SEM_PRODUCAO' ? 'Lotado sem Produção' : 'Produção sem Vínculo CNES',
+                        t.type === 'unidade' ? `${it.cbo} — ${it.descricao}` : `${it.cnes} — ${it.nome}`,
+                        fmtNum(it.qtdProfissionais),
+                        `${fmtNum(it.chAmbTotal)}h`,
+                        fmtNum(it.qtdAprovada),
+                        fmtMoeda(it.valAprovado)
+                    ]),
+                    styles: { fontSize: 7.5 },
+                    headStyles: { fillColor: [180, 83, 9], textColor: 255 }
+                });
+            }
+        }
+
+        const fileName = `ARGOS_RaioX_${sanitizeFilenamePart(t.type).toUpperCase()}_${sanitizeFilenamePart(t.code)}_${sanitizeFilenamePart(base.municipio || 'Municipio')}.pdf`;
+        doc.save(fileName);
+        if (typeof window.showToast === 'function') window.showToast(`✅ PDF exportado: ${fileName}`, 'success');
+    }
+
+    async function exportExcel() {
+        if (!window.ExcelJS || !window.ExcelJS.Workbook) {
+            if (typeof window.showToast === 'function') window.showToast('Biblioteca ExcelJS não carregada.', 'error');
+            return;
+        }
+        const res = state.lastResult;
+        if (!res) {
+            if (typeof window.showToast === 'function') window.showToast('Selecione um CBO, Procedimento, Subgrupo ou Unidade antes de exportar.', 'warning');
+            return;
+        }
+
+        const base = getBaseData() || {};
+        const cross = state.lastCnesCross;
+        const t = res.target;
+        const tipoLabel = TYPE_LABELS[t.type] || String(t.type || '').toUpperCase();
+
+        const wb = new window.ExcelJS.Workbook();
+        wb.creator = 'FPA ARGOS';
+        wb.lastModifiedBy = 'FPA ARGOS';
+        wb.created = new Date();
+
+        const logoId = (window.ArgosExcelHeader && typeof window.ArgosExcelHeader.registerLogo === 'function')
+            ? window.ArgosExcelHeader.registerLogo(wb)
+            : null;
+
+        const applySheetHeader = (ws, colCount, reportTitle) => {
+            const sub = `${tipoLabel}: ${t.code} — ${t.title} | Município: ${base.municipio || '—'}/${base.uf || ''} | Período: ${res.competencias.join(', ') || 'Consolidado'}`;
+            if (window.ArgosExcelHeader && typeof window.ArgosExcelHeader.applyHeader === 'function') {
+                const h = window.ArgosExcelHeader.applyHeader(ws, logoId, { colCount, reportTitle, subtitle: sub });
+                if (typeof window.ArgosExcelHeader.ensureLogoColumnWidth === 'function') {
+                    window.ArgosExcelHeader.ensureLogoColumnWidth(ws);
+                }
+                return h.tableStartRow || 6;
+            }
+            ws.addRow([reportTitle]);
+            ws.addRow([sub]);
+            return 3;
+        };
+
+        const styleHeaderRow = (row) => {
+            if (!row) return;
+            row.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+            row.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0A4B8C' } };
+        };
+
+        // Aba 1: Resumo_e_Unidades
+        const ws1 = wb.addWorksheet('Resumo_e_Unidades');
+        applySheetHeader(ws1, 9, `RAIO-X MULTIDIMENSIONAL — ${tipoLabel}`);
+        const unidades = sortUnits(res.unidades);
+        const h1 = ws1.addRow(['CNES', 'Unidade', 'Qtd. Apresentada', 'Qtd. Aprovada', 'Qtd. Glosada', 'Valor Apresentado (R$)', 'Valor Aprovado (R$)', 'Valor Glosado (R$)', '% Participação']);
+        styleHeaderRow(h1);
+        unidades.forEach(u => {
+            ws1.addRow([u.cnes || '', u.nome, u.qtdApresentada, u.qtdAprovada, u.qtdGlosada, u.valApresentado, u.valAprovado, u.valGlosado, u.pctParticipacaoVal]);
+        });
+        ws1.addRow(['TOTAL', `${unidades.length} unidade(s)`, res.resumo.qtdApresentada, res.resumo.qtdAprovada, res.resumo.qtdGlosada, res.resumo.valApresentado, res.resumo.valAprovado, res.resumo.valGlosado, 100]);
+
+        // Aba 2: Matriz_Mes_a_Mes
+        const ws2 = wb.addWorksheet('Matriz_Mes_a_Mes');
+        const cmps = res.competencias || [];
+        applySheetHeader(ws2, Math.max(7, cmps.length + 4), `MATRIZ MÊS A MÊS — ${tipoLabel}`);
+        const h2 = ws2.addRow(['CNES', 'Unidade', ...cmps.map(c => `${c} (R$)`), 'Total Aprovado (R$)', 'Total Qtd.']);
+        styleHeaderRow(h2);
+        unidades.forEach(u => {
+            ws2.addRow([
+                u.cnes || '',
+                u.nome,
+                ...cmps.map(c => (u.porCompetencia && u.porCompetencia[c]) ? u.porCompetencia[c].valAprovado : 0),
+                u.valAprovado,
+                u.qtdAprovada
+            ]);
+        });
+        ws2.addRow([
+            'TOTAL',
+            'TOTAL GERAL',
+            ...cmps.map(c => (res.matrizMensal.totaisPorCompetencia[c] ? res.matrizMensal.totaisPorCompetencia[c].valAprovado : 0)),
+            res.resumo.valAprovado,
+            res.resumo.qtdAprovada
+        ]);
+
+        // Aba 3: Detalhamento_Interno
+        const ws3 = wb.addWorksheet('Detalhamento_Interno');
+        const isCboTarget = t.type === 'cbo' || t.type === 'cbo_familia';
+        applySheetHeader(ws3, 7, `DETALHAMENTO INTERNO POR UNIDADE — ${tipoLabel}`);
+        const h3 = ws3.addRow(['CNES', 'Unidade', isCboTarget ? 'Código Procedimento' : 'Código CBO', isCboTarget ? 'Procedimento' : 'Ocupação / CBO', 'Qtd. Aprovada', 'Valor Aprovado (R$)', 'Valor Glosado (R$)']);
+        styleHeaderRow(h3);
+        unidades.forEach(u => {
+            (u.detalhes || []).forEach(d => {
+                ws3.addRow([u.cnes || '', u.nome, d.code || '', d.label || '', d.qtdAprovada, d.valAprovado, d.valGlosado]);
+            });
+        });
+
+        // Aba 4: Auditoria_SIA_x_CNES (quando disponível)
+        if (cross && cross.disponivel) {
+            const ws4 = wb.addWorksheet('Auditoria_SIA_x_CNES');
+            applySheetHeader(ws4, 9, `AUDITORIA SIA × CNES (CNES ${fmtCompetenciaCnes(cross.competenciaCnes)})`);
+            const h4 = ws4.addRow(['Status Auditoria', t.type === 'unidade' ? 'CBO' : 'CNES', t.type === 'unidade' ? 'Ocupação' : 'Unidade', 'Prof. CNES', 'CH Amb. (h)', 'Qtd. SIA', 'Valor SIA (R$)', 'Qtd/Prof', 'Profissionais Lotados (CNES)']);
+            styleHeaderRow(h4);
+            const allAudit = t.type === 'unidade'
+                ? [...cross.cbosOciososSemProducao, ...cross.cbosSemVinculoCnes, ...cross.cbosConformes]
+                : [...cross.ociosasSemProducao, ...cross.semVinculoCnes, ...cross.conformes];
+            allAudit.forEach(it => {
+                const stTxt = it.status === 'CONFORME' ? 'Conforme (CNES + SIA)' : (it.status === 'OCIOSO_SEM_PRODUCAO' ? 'Lotado sem Produção' : 'Produção sem Vínculo CNES');
+                const profNames = (it.profissionais || []).map(p => `${p.nome} (${p.chAmb}h)`).join('; ');
+                ws4.addRow([
+                    stTxt,
+                    t.type === 'unidade' ? it.cbo : it.cnes,
+                    t.type === 'unidade' ? it.descricao : it.nome,
+                    it.qtdProfissionais,
+                    it.chAmbTotal,
+                    it.qtdAprovada,
+                    it.valAprovado,
+                    it.qtdPorProfissional || 0,
+                    profNames
+                ]);
+            });
+        }
+
+        const buffer = await wb.xlsx.writeBuffer();
+        const blob = new window.Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const fileName = `ARGOS_RaioX_${sanitizeFilenamePart(t.type).toUpperCase()}_${sanitizeFilenamePart(t.code)}_${sanitizeFilenamePart(base.municipio || 'Municipio')}.xlsx`;
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+        if (typeof window.showToast === 'function') window.showToast(`✅ Excel exportado: ${fileName}`, 'success');
+    }
+
     function mountCharts(res) {
         if (typeof window.Chart !== 'function') return;
         const ctxTemp = document.getElementById('expChartTemporal');
@@ -1225,6 +1881,11 @@ window.ExploradorModule = (function () {
         closeQuickSearch,
         setTab,
         toggleUnitExpand,
+        setCnesEscopo,
+        setCnesFilter,
+        toggleCnesExpand,
+        exportPDF,
+        exportExcel,
         _pickAutocomplete
     };
 })();

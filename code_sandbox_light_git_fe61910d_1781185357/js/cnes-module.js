@@ -4774,6 +4774,9 @@ window.CnesModule = (function () {
         abrirDetalhesProfissional: abrirDetalhesProfissional,
         fecharDetalhesProfissional: fecharDetalhesProfissional,
         validarProfissionalNoCnes: validarProfissionalNoCnes,
-        validarServicoUnidade: validarServicoUnidade
+        validarServicoUnidade: validarServicoUnidade,
+        getEstabelecimentos: () => state.estabelecimentos,
+        getCompetenciaAtiva: () => state.competenciaAtiva,
+        getMunicipioAtivo: () => ({ municipio: state.municipio, uf: state.uf, ibge: state.ibge })
     };
 })();
