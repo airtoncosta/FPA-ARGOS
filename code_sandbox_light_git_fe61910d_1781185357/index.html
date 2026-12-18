@@ -17,6 +17,7 @@
     <link rel="stylesheet" href="css/radar-blog.css">
     <link rel="stylesheet" href="css/bpa-editor.css?v=20261203g">
     <link rel="stylesheet" href="css/glosas.css?v=20261204b">
+    <link rel="stylesheet" href="css/explorador.css?v=20261218a">
     <!-- Font Awesome -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css">
     <!-- Google Fonts -->
@@ -273,6 +274,9 @@
         <div class="header-meta">
             <div class="header-actions">
                 <div class="header-dock">
+                    <button type="button" class="btn-quick-search-header" id="btnOpenQuickSearch" title="Busca Rápida — CBO, Procedimento, Subgrupo ou Unidade (Ctrl+K)">
+                        <i class="fas fa-search"></i><span>Busca Rápida</span><kbd>Ctrl+K</kbd>
+                    </button>
                     <button class="btn-header-premium btn-dock btn-premium-ai" id="btnArgosAI" title="IA Analítica Argos">
                         <svg class="ai-sparkle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l1.9 4.5L18.5 9l-4.6 1.5L12 15l-1.9-4.5L5.5 9l4.6-1.5L12 3z"/><path d="M19 16l.8 1.8L21.5 18.5l-1.7.7L19 21l-.8-1.8-1.7-.7 1.7-.7L19 16z"/></svg><span>Argos IA</span>
                     </button>
@@ -301,6 +305,9 @@
             </li>
             <li class="nav-item" data-section="comparativos">
                 <i class="fas fa-columns"></i><span>Série Histórica</span>
+            </li>
+            <li class="nav-item" data-section="explorador">
+                <i class="fas fa-crosshairs"></i><span>Raio-X (Consulta)</span>
             </li>
             <li class="nav-item" data-section="faturamento">
                 <i class="fas fa-dollar-sign"></i><span>Faturamento</span>
@@ -1295,6 +1302,115 @@
                 </div>
 
                 <div id="compTemporalTableContainer" class="comp-matrix-scroll"></div>
+            </div>
+        </section>
+
+        <!-- ======================== SEÇÃO RAIO-X / CONSULTA REVERSA ======================== -->
+        <section id="section-explorador" class="content-section">
+            <div class="section-header exp-section-header">
+                <div>
+                    <h2><i class="fas fa-crosshairs"></i> Raio-X — Consulta Reversa Multidimensional</h2>
+                    <div class="exp-subtitle">Digite um <strong>CBO</strong>, <strong>Procedimento SIGTAP</strong>, <strong>Subgrupo</strong> ou <strong>Unidade</strong> para mapear todas as unidades com produção e acompanhar a evolução mês a mês.</div>
+                </div>
+            </div>
+
+            <!-- Omnibox de Busca Unificada -->
+            <div class="exp-omnibox-card">
+                <div class="exp-omnibox-top">
+                    <div class="exp-type-chips" id="expTypeChips" role="group" aria-label="Filtrar tipo de busca">
+                        <button type="button" class="exp-chip active" data-type="all"><i class="fas fa-layer-group"></i> Todos</button>
+                        <button type="button" class="exp-chip" data-type="cbo"><i class="fas fa-user-md"></i> CBO</button>
+                        <button type="button" class="exp-chip" data-type="procedimento"><i class="fas fa-stethoscope"></i> Procedimento</button>
+                        <button type="button" class="exp-chip" data-type="subgrupo"><i class="fas fa-sitemap"></i> Subgrupo SIGTAP</button>
+                        <button type="button" class="exp-chip" data-type="unidade"><i class="fas fa-hospital"></i> Unidade / CNES</button>
+                    </div>
+                </div>
+                <div class="exp-omnibox-input-wrap">
+                    <i class="fas fa-search exp-omnibox-icon" aria-hidden="true"></i>
+                    <input type="text" id="expOmniboxInput" class="exp-omnibox-input" autocomplete="off"
+                        placeholder="Ex.: 225125, Médico clínico, 0301010072, Ultrassonografia, 0205, UPA...">
+                    <button type="button" id="btnExpOmniboxClear" class="exp-omnibox-clear hidden" title="Limpar busca" aria-label="Limpar busca">
+                        <i class="fas fa-times"></i>
+                    </button>
+                    <div id="expOmniboxDropdown" class="exp-autocomplete hidden" role="listbox"></div>
+                </div>
+            </div>
+
+            <!-- Estado Inicial (Sugestões & Recentes) -->
+            <div id="expEmptyState"></div>
+
+            <!-- Estado de Resultado Ativo -->
+            <div id="expResultState" class="hidden">
+                <div id="expFallbackBanner" class="exp-fallback-banner hidden">
+                    <i class="fas fa-info-circle"></i>
+                    <div>
+                        <strong>Base agregada sem detalhamento por linha:</strong> Exibindo as unidades encontradas via consolidado. Para liberar a <em>Evolução Mês a Mês</em> e os procedimentos/CBOs internos por unidade, reimporte o TXT SIA/SUS.
+                    </div>
+                </div>
+
+                <div id="expEntityBanner" class="exp-entity-banner"></div>
+                <div id="expKpiGrid" class="exp-kpi-grid"></div>
+
+                <div class="exp-controls-card">
+                    <div class="exp-controls-row">
+                        <div class="exp-control-group">
+                            <label for="expFilterAno">Ano</label>
+                            <select id="expFilterAno" class="exp-select">
+                                <option value="all">Todos os anos</option>
+                            </select>
+                        </div>
+                        <div class="exp-control-group">
+                            <label for="expFilterCmp">Competência</label>
+                            <select id="expFilterCmp" class="exp-select">
+                                <option value="all">Todas</option>
+                            </select>
+                        </div>
+                        <div class="exp-control-group">
+                            <label for="expFilterSituacao">Situação</label>
+                            <select id="expFilterSituacao" class="exp-select">
+                                <option value="all">Todas</option>
+                                <option value="aprovado">Com Aprovado</option>
+                                <option value="glosado">Com Glosa</option>
+                            </select>
+                        </div>
+                        <div class="exp-control-group">
+                            <label for="expDisplayMode">Exibição</label>
+                            <select id="expDisplayMode" class="exp-select">
+                                <option value="both" selected>R$ e Quantidade</option>
+                                <option value="val">Somente Valor (R$)</option>
+                                <option value="qtd">Somente Quantidade</option>
+                            </select>
+                        </div>
+                        <div class="exp-control-group">
+                            <label for="expSortBy">Ordenar por</label>
+                            <select id="expSortBy" class="exp-select">
+                                <option value="val_desc" selected>Maior Valor Aprovado</option>
+                                <option value="qtd_desc">Maior Quantidade</option>
+                                <option value="glosa_desc">Maior Glosa (R$)</option>
+                                <option value="delta_down">Maior Queda no Último Mês</option>
+                                <option value="nome_asc">Unidade (A–Z)</option>
+                            </select>
+                        </div>
+                        <div class="exp-control-group" style="flex:1; min-width:11rem;">
+                            <label for="expUnitSearch">Filtrar Unidade no Resultado</label>
+                            <input type="text" id="expUnitSearch" class="exp-input" placeholder="CNES ou nome da unidade...">
+                        </div>
+                        <div class="exp-control-group" style="min-width:auto;">
+                            <label>Alerta Mensal</label>
+                            <button type="button" id="btnExpOnlyZerados" class="exp-btn-alert" title="Mostrar apenas unidades que produziram antes e zeraram no último mês">
+                                <i class="fas fa-exclamation-triangle"></i>
+                                <span>Zerados no último</span>
+                                <strong id="expZeradosCount">0</strong>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="exp-tabs-bar">
+                        <div id="expTabsContainer" class="exp-tabs" role="tablist"></div>
+                    </div>
+                </div>
+
+                <div id="expResultBody"></div>
             </div>
         </section>
 
@@ -3698,6 +3814,30 @@
         </div>
     </div>
 
+    <!-- ===== MODAL BUSCA RÁPIDA GLOBAL (Ctrl+K) ===== -->
+    <div id="modalQuickSearch" class="qs-overlay hidden" role="dialog" aria-modal="true" aria-label="Busca Rápida ARGOS">
+        <div class="qs-dialog">
+            <div class="qs-header">
+                <i class="fas fa-search" aria-hidden="true"></i>
+                <input type="text" id="qsSearchInput" class="qs-input" autocomplete="off"
+                    placeholder="Buscar CBO, Procedimento SIGTAP, Subgrupo ou Unidade...">
+                <button type="button" id="btnCloseQuickSearch" class="qs-esc" title="Fechar (Esc)">ESC</button>
+            </div>
+            <div class="qs-chips-bar" id="qsTypeChips">
+                <button type="button" class="exp-chip active" data-type="all">Todos</button>
+                <button type="button" class="exp-chip" data-type="cbo">CBO</button>
+                <button type="button" class="exp-chip" data-type="procedimento">Procedimento</button>
+                <button type="button" class="exp-chip" data-type="subgrupo">Subgrupo</button>
+                <button type="button" class="exp-chip" data-type="unidade">Unidade</button>
+            </div>
+            <div id="qsResultsList" class="qs-results" role="listbox"></div>
+            <div class="qs-footer">
+                <span><kbd>↑</kbd> <kbd>↓</kbd> navegar · <kbd>Enter</kbd> abrir no Raio-X · <kbd>Esc</kbd> fechar</span>
+                <span>Raio-X Multidimensional ARGOS</span>
+            </div>
+        </div>
+    </div>
+
     <!-- ===== MOBILE BOTTOM NAVIGATION ===== -->
     <nav id="mobile-bottom-nav">
         <div class="bottom-nav-item active" data-target="teto-mac">
@@ -3777,9 +3917,11 @@
     <script src="js/comparativos-engine.js?v=20261203c"></script>
     <script src="js/comparativos-module.js?v=20261204b"></script>
     <script src="js/glosas-module.js?v=20261204b"></script>
+    <script src="js/explorador-engine.js?v=20261218a"></script>
+    <script src="js/explorador-module.js?v=20261218a"></script>
 
     <!-- Script Principal da Aplicação -->
-    <script src="js/app.js?v=20261204e"></script>
+    <script src="js/app.js?v=20261218a"></script>
 
     <!-- Script para Comportamento Mobile Premium -->
     <script>

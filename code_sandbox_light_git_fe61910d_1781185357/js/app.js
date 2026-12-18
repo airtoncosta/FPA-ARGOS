@@ -54,6 +54,9 @@ async function bootstrapArgosAuthenticatedSession(explicitUser = null) {
         if (window.ComparativosModule && typeof window.ComparativosModule.init === 'function') {
             window.ComparativosModule.init();
         }
+        if (window.ExploradorModule && typeof window.ExploradorModule.init === 'function') {
+            window.ExploradorModule.init();
+        }
         if (window.UsersModule && typeof window.UsersModule.loadUsers === 'function') {
             window.UsersModule.loadUsers().catch(err => console.error('Erro ao carregar usuários:', err));
         }
@@ -775,7 +778,7 @@ function navigateTo(section) {
     // Ocultar ou Mostrar a barra de filtros dependendo da seção
     const filterBar = document.getElementById('filter-bar');
     if (filterBar) {
-        if (section === 'minha-conta' || section === 'usuarios' || section === 'relatorios' || section === 'arquivos' || section === 'sigtap' || section === 'producoes-bpa' || section === 'editor-bpa' || section === 'conciliacao-fns' || section === 'cnes' || section === 'producao-profissional-cns' || section === 'download-sistema' || section === 'radar-blog' || section === 'comparativos') {
+        if (section === 'minha-conta' || section === 'usuarios' || section === 'relatorios' || section === 'arquivos' || section === 'sigtap' || section === 'producoes-bpa' || section === 'editor-bpa' || section === 'conciliacao-fns' || section === 'cnes' || section === 'producao-profissional-cns' || section === 'download-sistema' || section === 'radar-blog' || section === 'comparativos' || section === 'explorador') {
             filterBar.style.display = 'none';
         } else {
             filterBar.style.display = 'flex';
@@ -819,6 +822,14 @@ function navigateTo(section) {
 
     if (section === 'comparativos' && window.ComparativosModule && typeof window.ComparativosModule.init === 'function') {
         window.ComparativosModule.init();
+    }
+
+    if (section === 'explorador' && window.ExploradorModule) {
+        if (typeof window.ExploradorModule.init === 'function') window.ExploradorModule.init();
+        if (APP_STATE.data && typeof window.ExploradorModule.refreshBase === 'function') {
+            window.ExploradorModule.refreshBase(APP_STATE.data, { silentRender: true });
+        }
+        if (typeof window.ExploradorModule.render === 'function') window.ExploradorModule.render();
     }
 
     // Re-renderizar gráficos se necessário
@@ -1050,6 +1061,11 @@ function loadData(data) {
         window.FnsModule.render();
     }
 
+    // Reindexar base completa no Raio-X / Consulta Reversa
+    if (window.ExploradorModule && typeof window.ExploradorModule.refreshBase === 'function') {
+        window.ExploradorModule.refreshBase(data);
+    }
+
     updateHeaderCompetenciaUI(data.competencia);
 
     const lblMunicipio = document.getElementById('lblMunicipio');
@@ -1268,7 +1284,9 @@ function aggregateLinhas(linhas, cmpFallback, anoFallback, municipioFallback, uf
                     complexidade: sigtapInfo?.complexidade || '',
                     subgrupo: sigtapInfo?.subgrupo || '',
                     valEsperadoTabela: 0,
-                    cbos: {} 
+                    cbos: {},
+                    unidades: {},
+                    valoresPorUnidade: {}
                 };
             }
             pMap[l.proc].qtdApresentada += Number(l.qtdApresentada || 0);
@@ -1277,6 +1295,29 @@ function aggregateLinhas(linhas, cmpFallback, anoFallback, municipioFallback, uf
             pMap[l.proc].valApresentado = Math.round((pMap[l.proc].valApresentado + Number(l.valApresentado || 0) + Number.EPSILON) * 100) / 100;
             pMap[l.proc].valAprovado = Math.round((pMap[l.proc].valAprovado + l.valAprovado + Number.EPSILON) * 100) / 100;
             pMap[l.proc].valGlosado = Math.round((pMap[l.proc].valGlosado + Number(l.valGlosado || 0) + Number.EPSILON) * 100) / 100;
+            if (l.uId) {
+                if (!pMap[l.proc].unidades[l.uId]) {
+                    pMap[l.proc].unidades[l.uId] = {
+                        uId: l.uId,
+                        cnes: l.uCnes || '',
+                        nome: l.uNome || 'Unidade',
+                        qtdApresentada: 0,
+                        qtdAprovada: 0,
+                        qtdGlosada: 0,
+                        valApresentado: 0,
+                        valAprovado: 0,
+                        valGlosado: 0
+                    };
+                }
+                const pu = pMap[l.proc].unidades[l.uId];
+                pu.qtdApresentada += Number(l.qtdApresentada || 0);
+                pu.qtdAprovada += Number(l.qtdAprovada || 0);
+                pu.qtdGlosada += Number(l.qtdGlosada || 0);
+                pu.valApresentado = Math.round((pu.valApresentado + Number(l.valApresentado || 0) + Number.EPSILON) * 100) / 100;
+                pu.valAprovado = Math.round((pu.valAprovado + Number(l.valAprovado || 0) + Number.EPSILON) * 100) / 100;
+                pu.valGlosado = Math.round((pu.valGlosado + Number(l.valGlosado || 0) + Number.EPSILON) * 100) / 100;
+                pMap[l.proc].valoresPorUnidade[l.uId] = { valAprovado: pu.valAprovado, qtdAprovada: pu.qtdAprovada };
+            }
         }
 
         const cboCandidate = (!procValid && l.proc && String(l.proc).trim().match(/^[a-zA-Z0-9]{6}$/) && !l.cbo)
@@ -1304,7 +1345,9 @@ function aggregateLinhas(linhas, cmpFallback, anoFallback, municipioFallback, uf
                     valApresentado: 0,
                     valAprovado: 0, 
                     valGlosado: 0,
-                    procedimentos: {} 
+                    procedimentos: {},
+                    unidades: {},
+                    valoresPorUnidade: {}
                 };
             }
             cboMap[cboCode].qtdApresentada += Number(l.qtdApresentada || 0);
@@ -1313,6 +1356,29 @@ function aggregateLinhas(linhas, cmpFallback, anoFallback, municipioFallback, uf
             cboMap[cboCode].valApresentado = Math.round((cboMap[cboCode].valApresentado + Number(l.valApresentado || 0) + Number.EPSILON) * 100) / 100;
             cboMap[cboCode].valAprovado = Math.round((cboMap[cboCode].valAprovado + l.valAprovado + Number.EPSILON) * 100) / 100;
             cboMap[cboCode].valGlosado = Math.round((cboMap[cboCode].valGlosado + Number(l.valGlosado || 0) + Number.EPSILON) * 100) / 100;
+            if (l.uId) {
+                if (!cboMap[cboCode].unidades[l.uId]) {
+                    cboMap[cboCode].unidades[l.uId] = {
+                        uId: l.uId,
+                        cnes: l.uCnes || '',
+                        nome: l.uNome || 'Unidade',
+                        qtdApresentada: 0,
+                        qtdAprovada: 0,
+                        qtdGlosada: 0,
+                        valApresentado: 0,
+                        valAprovado: 0,
+                        valGlosado: 0
+                    };
+                }
+                const cu = cboMap[cboCode].unidades[l.uId];
+                cu.qtdApresentada += Number(l.qtdApresentada || 0);
+                cu.qtdAprovada += Number(l.qtdAprovada || 0);
+                cu.qtdGlosada += Number(l.qtdGlosada || 0);
+                cu.valApresentado = Math.round((cu.valApresentado + Number(l.valApresentado || 0) + Number.EPSILON) * 100) / 100;
+                cu.valAprovado = Math.round((cu.valAprovado + Number(l.valAprovado || 0) + Number.EPSILON) * 100) / 100;
+                cu.valGlosado = Math.round((cu.valGlosado + Number(l.valGlosado || 0) + Number.EPSILON) * 100) / 100;
+                cboMap[cboCode].valoresPorUnidade[l.uId] = { valAprovado: cu.valAprovado, qtdAprovada: cu.qtdAprovada };
+            }
             
             if (procValid) {
                 if (!cboMap[cboCode].procedimentos[l.proc]) {
@@ -1363,6 +1429,7 @@ function aggregateLinhas(linhas, cmpFallback, anoFallback, municipioFallback, uf
 
     let procedimentos = Object.values(pMap).map(p => {
         p.cbos = Object.values(p.cbos).sort((a,b) => b.valAprovado - a.valAprovado);
+        p.unidades = Object.values(p.unidades || {}).sort((a,b) => (b.valAprovado - a.valAprovado) || (b.qtdAprovada - a.qtdAprovada));
         p.valAprovado = Math.round((p.valAprovado + Number.EPSILON) * 100) / 100;
         const cleanCode = p.codigo.replace(/\D/g, '');
         const sigtapInfo = (typeof window.getSigtapProcedimento === 'function') ? window.getSigtapProcedimento(cleanCode) : null;
@@ -1375,6 +1442,7 @@ function aggregateLinhas(linhas, cmpFallback, anoFallback, municipioFallback, uf
 
     let cbos = Object.values(cboMap).map(c => {
         c.procedimentos = Object.values(c.procedimentos).sort((a,b) => b.valAprovado - a.valAprovado);
+        c.unidades = Object.values(c.unidades || {}).sort((a,b) => (b.valAprovado - a.valAprovado) || (b.qtdAprovada - a.qtdAprovada));
         c.valAprovado = Math.round((c.valAprovado + Number.EPSILON) * 100) / 100;
         return c;
     }).sort((a,b) => b.valAprovado - a.valAprovado);
@@ -2152,7 +2220,7 @@ function renderDashboardUnidades(d) {
 
             return `<tr onclick="abrirUnidadeDetalhe('${u.id}')" style="cursor: pointer;" title="Clique para ver evolução mensal da unidade">
                 <td class="text-center" data-label="Ranking"><span class="${rankClass}">${i+1}º</span></td>
-                <td data-label="Unidade"><strong>${u.nome}</strong><br><span class="text-muted" style="font-size:.7rem;">${u.tipo || ''} ${u.cnes ? '· CNES: ' + u.cnes : ''}</span></td>
+                <td data-label="Unidade"><strong>${u.nome}</strong><button type="button" class="btn-unit-raiox-inline" onclick="event.stopPropagation(); if (window.ExploradorModule) ExploradorModule.openEntity('unidade', '${u.id}');" title="Abrir Raio-X 360° desta unidade"><i class="fas fa-crosshairs"></i> Raio-X</button><br><span class="text-muted" style="font-size:.7rem;">${u.tipo || ''} ${u.cnes ? '· CNES: ' + u.cnes : ''}</span></td>
                 <td class="text-right mono" data-label="Qtd. Apresentada">${fmt.numero(u.qtdApresentada)}</td>
                 <td class="text-right mono" data-label="Qtd. Aprovada">${fmt.numero(u.qtdAprovada)}</td>
                 <td class="text-right" data-label="% Aprovação (Qtd)">${pctBarQtd}</td>
@@ -2246,6 +2314,46 @@ window.toggleSortProcedimentos = function(field) {
     }
 };
 
+window.switchProcDetailTab = function(procCode, tab) {
+    const safeKey = String(procCode || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const paneUni = document.getElementById('proc-pane-unidades-' + safeKey);
+    const paneCbo = document.getElementById('proc-pane-cbos-' + safeKey);
+    const tabUni = document.getElementById('proc-tab-unidades-' + safeKey);
+    const tabCbo = document.getElementById('proc-tab-cbos-' + safeKey);
+    if (paneUni && paneCbo) {
+        paneUni.classList.toggle('hidden', tab !== 'unidades');
+        paneCbo.classList.toggle('hidden', tab !== 'cbos');
+    }
+    if (tabUni && tabCbo) {
+        tabUni.classList.toggle('active', tab === 'unidades');
+        tabCbo.classList.toggle('active', tab === 'cbos');
+    }
+};
+
+function resolveItemUnidadesList(item, allUnits) {
+    if (Array.isArray(item.unidades) && item.unidades.length > 0) {
+        return item.unidades;
+    }
+    if (item && item.valoresPorUnidade && typeof item.valoresPorUnidade === 'object') {
+        const lookup = new Map((allUnits || []).map(u => [String(u.id), u]));
+        return Object.entries(item.valoresPorUnidade)
+            .map(([uId, v]) => {
+                const u = lookup.get(String(uId));
+                return {
+                    uId,
+                    cnes: u ? String(u.cnes || '') : uId.replace(/^u_/, ''),
+                    nome: u ? String(u.nome || uId) : uId,
+                    qtdAprovada: Number(v.qtdAprovada || 0),
+                    valAprovado: Number(v.valAprovado || 0),
+                    valGlosado: Number(v.valGlosado || 0)
+                };
+            })
+            .filter(u => u.qtdAprovada > 0 || u.valAprovado > 0)
+            .sort((a, b) => (b.valAprovado - a.valAprovado) || (b.qtdAprovada - a.qtdAprovada));
+    }
+    return [];
+}
+
 function renderDashboardProcedimentos(d) {
     const tbody = document.getElementById('tbodyProcedimentos');
     if (!tbody || !d.procedimentos.length) return;
@@ -2286,6 +2394,8 @@ function renderDashboardProcedimentos(d) {
     tbody.innerHTML = sortedProcs.map((p, i) => {
         const pct = total > 0 ? (p.valAprovado / total * 100) : 0;
         const barW = Math.min(pct * 3, 100);
+        const safeKey = String(p.codigo || '').replace(/[^a-zA-Z0-9_-]/g, '');
+        const procUnidades = resolveItemUnidadesList(p, d.unidades);
 
         return `<tr class="proc-row" onclick="toggleProcDetails('${p.codigo}')" style="cursor: pointer;">
             <td class="text-center fw-bold"><i id="icon-proc-${p.codigo}" class="fas fa-chevron-right" style="transition: transform 0.2s; margin-right: 6px;"></i>${i+1}</td>
@@ -2311,32 +2421,72 @@ function renderDashboardProcedimentos(d) {
         <tr id="details-proc-${p.codigo}" class="hidden" style="background-color: #f8fafc;">
             <td colspan="8" style="padding: 12px 24px;">
                 <div class="proc-details-container" style="border-left: 3px solid #1565C0; padding-left: 15px; text-align: left;">
-                    <h5 style="margin: 0 0 8px 0; color: #1e293b; font-size: 0.85rem;"><i class="fas fa-user-md"></i> Profissões (CBO) que Realizaram este Procedimento</h5>
-                    ${p.cbos && p.cbos.length > 0 ? `
-                    <table class="data-table" style="width: 100%; margin-top: 5px; font-size: 0.8rem; background: white; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
-                        <thead>
-                            <tr style="background-color: #f1f5f9; border-bottom: 2px solid #e2e8f0;">
-                                <th style="padding: 6px 12px; text-align: left; background: #e2e8f0; color: #1e293b;">Profissão / CBO</th>
-                                <th style="padding: 6px 12px; text-align: right; background: #e2e8f0; color: #1e293b;">Quantidade Aprovada</th>
-                                <th style="padding: 6px 12px; text-align: right; background: #e2e8f0; color: #1e293b;">Valor Aprovado</th>
-                                <th style="padding: 6px 12px; text-align: right; background: #e2e8f0; color: #1e293b;">% do Faturamento</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            ${p.cbos.map(c => {
-                                const cboPct = p.valAprovado > 0 ? (c.valAprovado / p.valAprovado * 100) : 0;
-                                return `
-                                <tr style="border-bottom: 1px solid #f1f5f9;">
-                                    <td style="padding: 6px 12px; text-align: left;"><strong>CBO ${c.codigo}</strong> — ${c.descricao}</td>
-                                    <td style="padding: 6px 12px; text-align: right;" class="mono">${fmt.numero(c.qtdAprovada)}</td>
-                                    <td style="padding: 6px 12px; text-align: right;" class="mono fw-bold">${fmt.moeda(c.valAprovado)}</td>
-                                    <td style="padding: 6px 12px; text-align: right;" class="mono">${fmt.pct(cboPct)}</td>
+                    <div class="argos-detail-header">
+                        <div class="argos-detail-tabs">
+                            <button type="button" id="proc-tab-unidades-${safeKey}" class="argos-detail-tab active" onclick="event.stopPropagation(); switchProcDetailTab('${p.codigo}', 'unidades')">
+                                <i class="fas fa-hospital"></i> Unidades que Executaram (${procUnidades.length})
+                            </button>
+                            <button type="button" id="proc-tab-cbos-${safeKey}" class="argos-detail-tab" onclick="event.stopPropagation(); switchProcDetailTab('${p.codigo}', 'cbos')">
+                                <i class="fas fa-user-md"></i> Profissões / CBO (${(p.cbos || []).length})
+                            </button>
+                        </div>
+                        <button type="button" class="btn-open-raiox" onclick="event.stopPropagation(); if (window.ExploradorModule) ExploradorModule.openEntity('procedimento', '${p.codigo}');">
+                            <i class="fas fa-crosshairs"></i> Abrir no Raio-X (Mês a Mês)
+                        </button>
+                    </div>
+                    <div id="proc-pane-unidades-${safeKey}">
+                        ${procUnidades.length > 0 ? `
+                        <table class="data-table" style="width: 100%; margin-top: 5px; font-size: 0.8rem; background: white; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+                            <thead>
+                                <tr style="background-color: #f1f5f9; border-bottom: 2px solid #e2e8f0;">
+                                    <th style="padding: 6px 12px; text-align: left; background: #e2e8f0; color: #1e293b;">Unidade / CNES</th>
+                                    <th style="padding: 6px 12px; text-align: right; background: #e2e8f0; color: #1e293b;">Quantidade Aprovada</th>
+                                    <th style="padding: 6px 12px; text-align: right; background: #e2e8f0; color: #1e293b;">Valor Aprovado</th>
+                                    <th style="padding: 6px 12px; text-align: right; background: #e2e8f0; color: #1e293b;">% do Procedimento</th>
                                 </tr>
-                                `;
-                            }).join('')}
-                        </tbody>
-                    </table>
-                    ` : `<p style="margin: 0; color: #64748b; font-style: italic; font-size: 0.8rem;">Nenhum profissional registrado realizando este procedimento.</p>`}
+                            </thead>
+                            <tbody>
+                                ${procUnidades.map(u => {
+                                    const uPct = p.valAprovado > 0 ? (u.valAprovado / p.valAprovado * 100) : (p.qtdAprovada > 0 ? (u.qtdAprovada / p.qtdAprovada * 100) : 0);
+                                    return `
+                                    <tr style="border-bottom: 1px solid #f1f5f9;">
+                                        <td style="padding: 6px 12px; text-align: left;"><strong>${u.nome}</strong>${u.cnes ? ` <span class="text-muted" style="font-size:0.72rem;">· CNES ${u.cnes}</span>` : ''}</td>
+                                        <td style="padding: 6px 12px; text-align: right;" class="mono">${fmt.numero(u.qtdAprovada)}</td>
+                                        <td style="padding: 6px 12px; text-align: right;" class="mono fw-bold">${fmt.moeda(u.valAprovado)}</td>
+                                        <td style="padding: 6px 12px; text-align: right;" class="mono">${fmt.pct(uPct)}</td>
+                                    </tr>`;
+                                }).join('')}
+                            </tbody>
+                        </table>
+                        ` : `<p style="margin: 0; color: #64748b; font-style: italic; font-size: 0.8rem;">Nenhuma unidade detalhada disponível para este procedimento.</p>`}
+                    </div>
+                    <div id="proc-pane-cbos-${safeKey}" class="hidden">
+                        ${p.cbos && p.cbos.length > 0 ? `
+                        <table class="data-table" style="width: 100%; margin-top: 5px; font-size: 0.8rem; background: white; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+                            <thead>
+                                <tr style="background-color: #f1f5f9; border-bottom: 2px solid #e2e8f0;">
+                                    <th style="padding: 6px 12px; text-align: left; background: #e2e8f0; color: #1e293b;">Profissão / CBO</th>
+                                    <th style="padding: 6px 12px; text-align: right; background: #e2e8f0; color: #1e293b;">Quantidade Aprovada</th>
+                                    <th style="padding: 6px 12px; text-align: right; background: #e2e8f0; color: #1e293b;">Valor Aprovado</th>
+                                    <th style="padding: 6px 12px; text-align: right; background: #e2e8f0; color: #1e293b;">% do Faturamento</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${p.cbos.map(c => {
+                                    const cboPct = p.valAprovado > 0 ? (c.valAprovado / p.valAprovado * 100) : 0;
+                                    return `
+                                    <tr style="border-bottom: 1px solid #f1f5f9;">
+                                        <td style="padding: 6px 12px; text-align: left;"><strong>CBO ${c.codigo}</strong> — ${c.descricao}</td>
+                                        <td style="padding: 6px 12px; text-align: right;" class="mono">${fmt.numero(c.qtdAprovada)}</td>
+                                        <td style="padding: 6px 12px; text-align: right;" class="mono fw-bold">${fmt.moeda(c.valAprovado)}</td>
+                                        <td style="padding: 6px 12px; text-align: right;" class="mono">${fmt.pct(cboPct)}</td>
+                                    </tr>
+                                    `;
+                                }).join('')}
+                            </tbody>
+                        </table>
+                        ` : `<p style="margin: 0; color: #64748b; font-style: italic; font-size: 0.8rem;">Nenhum profissional registrado realizando este procedimento.</p>`}
+                    </div>
                 </div>
             </td>
         </tr>`;
@@ -2375,6 +2525,22 @@ window.toggleCboDetails = function(cboCode) {
     }
 };
 
+window.switchCboDetailTab = function(cboCode, tab) {
+    const safeKey = String(cboCode || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const paneUni = document.getElementById('cbo-pane-unidades-' + safeKey);
+    const paneProc = document.getElementById('cbo-pane-procedimentos-' + safeKey);
+    const tabUni = document.getElementById('cbo-tab-unidades-' + safeKey);
+    const tabProc = document.getElementById('cbo-tab-procedimentos-' + safeKey);
+    if (paneUni && paneProc) {
+        paneUni.classList.toggle('hidden', tab !== 'unidades');
+        paneProc.classList.toggle('hidden', tab !== 'procedimentos');
+    }
+    if (tabUni && tabProc) {
+        tabUni.classList.toggle('active', tab === 'unidades');
+        tabProc.classList.toggle('active', tab === 'procedimentos');
+    }
+};
+
 function renderDashboardCbo(d) {
     const tbody = document.getElementById('tbodyCbo');
     if (!tbody || !d.cbos || !d.cbos.length) return;
@@ -2384,6 +2550,8 @@ function renderDashboardCbo(d) {
     tbody.innerHTML = d.cbos.map((c, i) => {
         const pct = total > 0 ? (c.valAprovado / total * 100) : 0;
         const barW = Math.min(pct * 3, 100);
+        const safeKey = String(c.codigo || '').replace(/[^a-zA-Z0-9_-]/g, '');
+        const cboUnidades = resolveItemUnidadesList(c, d.unidades);
 
         return `<tr class="cbo-row" onclick="toggleCboDetails('${c.codigo}')" style="cursor: pointer;">
             <td class="text-center fw-bold"><i id="icon-cbo-${c.codigo}" class="fas fa-chevron-right" style="transition: transform 0.2s; margin-right: 6px;"></i>${i+1}</td>
@@ -2401,37 +2569,77 @@ function renderDashboardCbo(d) {
         <tr id="details-cbo-${c.codigo}" class="hidden" style="background-color: #f8fafc;">
             <td colspan="7" style="padding: 12px 24px;">
                 <div class="cbo-details-container" style="border-left: 3px solid #1565C0; padding-left: 15px; text-align: left;">
-                    <h5 style="margin: 0 0 8px 0; color: #1e293b; font-size: 0.85rem;"><i class="fas fa-stethoscope"></i> Procedimentos Realizados por esta Profissão</h5>
-                    ${c.procedimentos && c.procedimentos.length > 0 ? `
-                    <table class="data-table" style="width: 100%; margin-top: 5px; font-size: 0.8rem; background: white; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
-                        <thead>
-                            <tr style="background-color: #f1f5f9; border-bottom: 2px solid #e2e8f0;">
-                                <th style="padding: 6px 12px; text-align: left; background: #e2e8f0; color: #1e293b;">Procedimento</th>
-                                <th style="padding: 6px 12px; text-align: right; background: #e2e8f0; color: #1e293b;">Quantidade Aprovada</th>
-                                <th style="padding: 6px 12px; text-align: right; background: #e2e8f0; color: #1e293b;">Valor Aprovado</th>
-                                <th style="padding: 6px 12px; text-align: right; background: #e2e8f0; color: #1e293b;">Valor Unitário</th>
-                                <th style="padding: 6px 12px; text-align: right; background: #e2e8f0; color: #1e293b;">% do Faturamento do CBO</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            ${c.procedimentos.map(p => {
-                                const procPct = c.valAprovado > 0 ? (p.valAprovado / c.valAprovado * 100) : 0;
-                                const cleanCode = String(p.codigo).replace(/\D/g, '');
-                                const sigtapItem = (typeof window.getSigtapProcedimento === 'function') ? window.getSigtapProcedimento(cleanCode) : null;
-                                const valUnit = (sigtapItem && sigtapItem.vl_sa !== undefined) ? Number(sigtapItem.vl_sa) : (p.valUnitario !== undefined ? Number(p.valUnitario) : (p.qtdAprovada > 0 ? (p.valAprovado / p.qtdAprovada) : 0));
-                                return `
-                                <tr style="border-bottom: 1px solid #f1f5f9;">
-                                    <td style="padding: 6px 12px; text-align: left;"><strong style="white-space: nowrap;">${p.codigo}</strong> — ${p.descricao}</td>
-                                    <td style="padding: 6px 12px; text-align: right;" class="mono">${fmt.numero(p.qtdAprovada)}</td>
-                                    <td style="padding: 6px 12px; text-align: right;" class="mono fw-bold">${fmt.moeda(p.valAprovado)}</td>
-                                    <td style="padding: 6px 12px; text-align: right;" class="mono" title="Valor Unitário Ambulatorial Oficial SIGTAP">${fmt.moeda(valUnit)}</td>
-                                    <td style="padding: 6px 12px; text-align: right;" class="mono">${fmt.pct(procPct)}</td>
+                    <div class="argos-detail-header">
+                        <div class="argos-detail-tabs">
+                            <button type="button" id="cbo-tab-unidades-${safeKey}" class="argos-detail-tab active" onclick="event.stopPropagation(); switchCboDetailTab('${c.codigo}', 'unidades')">
+                                <i class="fas fa-hospital"></i> Unidades com Produção (${cboUnidades.length})
+                            </button>
+                            <button type="button" id="cbo-tab-procedimentos-${safeKey}" class="argos-detail-tab" onclick="event.stopPropagation(); switchCboDetailTab('${c.codigo}', 'procedimentos')">
+                                <i class="fas fa-stethoscope"></i> Procedimentos Realizados (${(c.procedimentos || []).length})
+                            </button>
+                        </div>
+                        <button type="button" class="btn-open-raiox" onclick="event.stopPropagation(); if (window.ExploradorModule) ExploradorModule.openEntity('cbo', '${c.codigo}');">
+                            <i class="fas fa-crosshairs"></i> Abrir no Raio-X (Mês a Mês)
+                        </button>
+                    </div>
+                    <div id="cbo-pane-unidades-${safeKey}">
+                        ${cboUnidades.length > 0 ? `
+                        <table class="data-table" style="width: 100%; margin-top: 5px; font-size: 0.8rem; background: white; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+                            <thead>
+                                <tr style="background-color: #f1f5f9; border-bottom: 2px solid #e2e8f0;">
+                                    <th style="padding: 6px 12px; text-align: left; background: #e2e8f0; color: #1e293b;">Unidade / CNES</th>
+                                    <th style="padding: 6px 12px; text-align: right; background: #e2e8f0; color: #1e293b;">Quantidade Aprovada</th>
+                                    <th style="padding: 6px 12px; text-align: right; background: #e2e8f0; color: #1e293b;">Valor Aprovado</th>
+                                    <th style="padding: 6px 12px; text-align: right; background: #e2e8f0; color: #1e293b;">% do CBO</th>
                                 </tr>
-                                `;
-                            }).join('')}
-                        </tbody>
-                    </table>
-                    ` : `<p style="margin: 0; color: #64748b; font-style: italic; font-size: 0.8rem;">Nenhum procedimento registrado para esta CBO.</p>`}
+                            </thead>
+                            <tbody>
+                                ${cboUnidades.map(u => {
+                                    const uPct = c.valAprovado > 0 ? (u.valAprovado / c.valAprovado * 100) : (c.qtdAprovada > 0 ? (u.qtdAprovada / c.qtdAprovada * 100) : 0);
+                                    return `
+                                    <tr style="border-bottom: 1px solid #f1f5f9;">
+                                        <td style="padding: 6px 12px; text-align: left;"><strong>${u.nome}</strong>${u.cnes ? ` <span class="text-muted" style="font-size:0.72rem;">· CNES ${u.cnes}</span>` : ''}</td>
+                                        <td style="padding: 6px 12px; text-align: right;" class="mono">${fmt.numero(u.qtdAprovada)}</td>
+                                        <td style="padding: 6px 12px; text-align: right;" class="mono fw-bold">${fmt.moeda(u.valAprovado)}</td>
+                                        <td style="padding: 6px 12px; text-align: right;" class="mono">${fmt.pct(uPct)}</td>
+                                    </tr>`;
+                                }).join('')}
+                            </tbody>
+                        </table>
+                        ` : `<p style="margin: 0; color: #64748b; font-style: italic; font-size: 0.8rem;">Nenhuma unidade detalhada disponível para este CBO.</p>`}
+                    </div>
+                    <div id="cbo-pane-procedimentos-${safeKey}" class="hidden">
+                        ${c.procedimentos && c.procedimentos.length > 0 ? `
+                        <table class="data-table" style="width: 100%; margin-top: 5px; font-size: 0.8rem; background: white; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+                            <thead>
+                                <tr style="background-color: #f1f5f9; border-bottom: 2px solid #e2e8f0;">
+                                    <th style="padding: 6px 12px; text-align: left; background: #e2e8f0; color: #1e293b;">Procedimento</th>
+                                    <th style="padding: 6px 12px; text-align: right; background: #e2e8f0; color: #1e293b;">Quantidade Aprovada</th>
+                                    <th style="padding: 6px 12px; text-align: right; background: #e2e8f0; color: #1e293b;">Valor Aprovado</th>
+                                    <th style="padding: 6px 12px; text-align: right; background: #e2e8f0; color: #1e293b;">Valor Unitário</th>
+                                    <th style="padding: 6px 12px; text-align: right; background: #e2e8f0; color: #1e293b;">% do Faturamento do CBO</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${c.procedimentos.map(p => {
+                                    const procPct = c.valAprovado > 0 ? (p.valAprovado / c.valAprovado * 100) : 0;
+                                    const cleanCode = String(p.codigo).replace(/\D/g, '');
+                                    const sigtapItem = (typeof window.getSigtapProcedimento === 'function') ? window.getSigtapProcedimento(cleanCode) : null;
+                                    const valUnit = (sigtapItem && sigtapItem.vl_sa !== undefined) ? Number(sigtapItem.vl_sa) : (p.valUnitario !== undefined ? Number(p.valUnitario) : (p.qtdAprovada > 0 ? (p.valAprovado / p.qtdAprovada) : 0));
+                                    return `
+                                    <tr style="border-bottom: 1px solid #f1f5f9;">
+                                        <td style="padding: 6px 12px; text-align: left;"><strong style="white-space: nowrap;">${p.codigo}</strong> — ${p.descricao}</td>
+                                        <td style="padding: 6px 12px; text-align: right;" class="mono">${fmt.numero(p.qtdAprovada)}</td>
+                                        <td style="padding: 6px 12px; text-align: right;" class="mono fw-bold">${fmt.moeda(p.valAprovado)}</td>
+                                        <td style="padding: 6px 12px; text-align: right;" class="mono" title="Valor Unitário Ambulatorial Oficial SIGTAP">${fmt.moeda(valUnit)}</td>
+                                        <td style="padding: 6px 12px; text-align: right;" class="mono">${fmt.pct(procPct)}</td>
+                                    </tr>
+                                    `;
+                                }).join('')}
+                            </tbody>
+                        </table>
+                        ` : `<p style="margin: 0; color: #64748b; font-style: italic; font-size: 0.8rem;">Nenhum procedimento registrado para esta CBO.</p>`}
+                    </div>
                 </div>
             </td>
         </tr>`;
