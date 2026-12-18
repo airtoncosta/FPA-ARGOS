@@ -33,11 +33,14 @@ const SupabaseConfig = {
         return true; // Sempre conectado à nuvem oficial do projeto
     },
 
+    _client: null,
+
     /**
-     * Inicializa a instância do cliente Supabase usando a lib CDN
+     * Inicializa (ou reutiliza) a instância singleton do cliente Supabase usando a lib CDN
      */
     getClient() {
         if (!this.isConnected()) return null;
+        if (this._client) return this._client;
         
         if (typeof supabase === 'undefined') {
             console.error('Supabase SDK não está carregado. Verifique se a tag script está no index.html.');
@@ -45,7 +48,8 @@ const SupabaseConfig = {
         }
 
         try {
-            return supabase.createClient(this.getUrl(), this.getAnonKey());
+            this._client = supabase.createClient(this.getUrl(), this.getAnonKey());
+            return this._client;
         } catch (e) {
             console.error('Erro ao inicializar cliente Supabase:', e);
             return null;

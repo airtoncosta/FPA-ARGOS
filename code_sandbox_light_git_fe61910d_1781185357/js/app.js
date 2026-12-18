@@ -4971,6 +4971,10 @@ function renderListaBasesNuvemFromCache() {
     if (basesToRender.length === 0) return;
 
     const ativoId = window.MunicipioContext ? MunicipioContext.getAtivo()?.id : null;
+    const loadedDatasets = Array.isArray(window.datasets) ? window.datasets : [];
+    const normMun = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
+    const loadedMunNorm = loadedDatasets.length > 0 ? normMun(loadedDatasets[0]?.municipio) : '';
+    const loadedUfNorm = loadedDatasets.length > 0 ? normMun(loadedDatasets[0]?.uf) : '';
     const userStr = sessionStorage.getItem('argos_user') || localStorage.getItem('argos_user');
     let isGerente = false;
     if (userStr) {
@@ -4989,6 +4993,13 @@ function renderListaBasesNuvemFromCache() {
 
     listEl.innerHTML = basesToRender.map(b => {
         const isActive = ativoId === b.id;
+        const baseMunNorm = normMun(b.nome);
+        const baseUfNorm = normMun(b.uf);
+        const matchesLoadedDataset = loadedDatasets.length > 0 && (
+            !loadedMunNorm ||
+            (loadedMunNorm === baseMunNorm && (!loadedUfNorm || !baseUfNorm || loadedUfNorm === baseUfNorm))
+        );
+        const isActuallyLoaded = isActive && matchesLoadedDataset;
         const isExpanded = window._nuvemUiState.expandedId === b.id;
         const competencias = Array.isArray(b.competencias) ? b.competencias : [];
         const safeNome = escapeInlineArg(b.nome || '');
@@ -5057,21 +5068,25 @@ function renderListaBasesNuvemFromCache() {
         }).join('');
 
         return `
-            <div class="db-nuvem-item ${isActive ? 'is-active' : ''}">
-                <div class="db-nuvem-row-header" onclick="${isActive ? `toggleNuvemMunicipio('${safeId}')` : `carregarBaseNuvem('${safeId}')`}">
+            <div class="db-nuvem-item ${isActuallyLoaded ? 'is-active' : ''}">
+                <div class="db-nuvem-row-header" onclick="${isActuallyLoaded ? `toggleNuvemMunicipio('${safeId}')` : `carregarBaseNuvem('${safeId}')`}">
                     <div class="db-nuvem-title-wrap">
                         <div class="db-nuvem-title">
                             <span>${b.nome} — ${b.uf}</span>
-                            ${isActive ? '<span class="db-nuvem-status-pill">Nuvem Sincronizada</span>' : ''}
+                            ${isActuallyLoaded ? '<span class="db-nuvem-status-pill">Nuvem Sincronizada</span>' : ''}
                         </div>
                         <span class="db-nuvem-subtext">${competencias.length} ${competencias.length === 1 ? 'competência disponível' : 'competências disponíveis'}</span>
                     </div>
                     <div class="db-nuvem-actions">
-                        ${!isActive ? `
+                        ${!isActuallyLoaded ? `
                         <button type="button" class="btn-nuvem-load-chip" onclick="event.stopPropagation(); carregarBaseNuvem('${safeId}')">
                             Carregar
                         </button>
-                        ` : ''}
+                        ` : `
+                        <button type="button" class="btn-nuvem-load-chip" title="Recarregar dados atualizados da nuvem" onclick="event.stopPropagation(); carregarBaseNuvem('${safeId}', { forceRefresh: true })">
+                            <i class="fas fa-sync-alt"></i> Recarregar
+                        </button>
+                        `}
                         ${!isGerente ? `
                         <button type="button" class="btn-nuvem-add-txt" title="Adicionar arquivo TXT para ${safeNome}" onclick="event.stopPropagation(); adicionarMaisArquivos('${safeId}')">
                             <i class="fas fa-plus"></i> Adicionar TXT
@@ -5111,6 +5126,9 @@ async function renderPainelBasesNuvem() {
 
     if (!listEl) return;
 
+    window._renderBasesNuvemSeq = (window._renderBasesNuvemSeq || 0) + 1;
+    const renderSeq = window._renderBasesNuvemSeq;
+
     // Anexar evento de refresh se não estiver anexado
     if (btnRefresh && !btnRefresh.hasAttribute('data-bound')) {
         btnRefresh.addEventListener('click', () => {
@@ -5124,10 +5142,13 @@ async function renderPainelBasesNuvem() {
         return;
     }
 
-    listEl.innerHTML = `<div class="text-center text-muted" style="padding: 20px;"><i class="fas fa-spinner fa-spin" style="margin-bottom: 8px;"></i><br><span style="font-size: 0.8rem;">Buscando bases...</span></div>`;
+    if (!window._nuvemUiState.basesCache || window._nuvemUiState.basesCache.length === 0) {
+        listEl.innerHTML = `<div class="text-center text-muted" style="padding: 20px;"><i class="fas fa-spinner fa-spin" style="margin-bottom: 8px;"></i><br><span style="font-size: 0.8rem;">Buscando bases...</span></div>`;
+    }
 
     try {
         const bases = await SupabaseService.listarResumoBasesNuvem();
+        if (renderSeq !== window._renderBasesNuvemSeq) return;
 
         if (!bases || bases.length === 0) {
             listEl.innerHTML = `<div class="text-center text-muted" style="padding: 20px;"><i class="fas fa-folder-open" style="font-size: 1.5rem; margin-bottom: 8px;"></i><br><span style="font-size: 0.8rem;">Nenhuma base processada na nuvem</span></div>`;
@@ -5188,17 +5209,13 @@ async function renderPainelBasesNuvem() {
 /**
  * Função para carregar instantaneamente um município da nuvem a partir do clique no painel
  */
-window.carregarBaseNuvem = async function(municipioId) {
+window.carregarBaseNuvem = async function(municipioId, options = {}) {
     if (!window.MunicipioContext) return;
-    showLoading('Carregando base de dados...');
     try {
-        const ok = await MunicipioContext.carregarMunicipio(municipioId);
-        if (ok) {
-            showToast('✅ Base carregada com sucesso!', 'success');
-        }
+        await MunicipioContext.carregarMunicipio(municipioId, options);
     } catch (e) {
+        console.error('Erro em carregarBaseNuvem:', e);
         showToast('❌ Erro ao carregar base', 'error');
-    } finally {
         hideLoading();
     }
 }

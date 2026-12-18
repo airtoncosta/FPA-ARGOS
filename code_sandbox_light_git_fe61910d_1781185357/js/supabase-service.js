@@ -376,8 +376,118 @@ const SupabaseService = {
         });
     },
 
-    async loadProducaoSia(municipioId) {
-        try { return await this._rpc('fn_carregar_producao_sia', { p_municipio_id: municipioId }) || []; } catch (e) { return []; }
+    async _withRetry(fn, options = {}) {
+        const maxAttempts = Math.max(1, Number(options.maxAttempts || 3));
+        const baseDelay = Math.max(0, Number(options.retryDelayMs ?? 600));
+        let lastErr = null;
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                return await fn(attempt);
+            } catch (err) {
+                lastErr = err;
+                if (attempt < maxAttempts) {
+                    const waitMs = baseDelay * attempt;
+                    if (waitMs > 0) {
+                        await new Promise(resolve => setTimeout(resolve, waitMs));
+                    }
+                }
+            }
+        }
+        throw lastErr;
+    },
+
+    async loadProducaoSia(municipioId, options = {}) {
+        if (!this.init()) throw new Error('Supabase não configurado.');
+
+        const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
+        const forceRefresh = options.forceRefresh === true;
+        const retryOpts = {
+            maxAttempts: options.maxAttempts || 3,
+            retryDelayMs: options.retryDelayMs ?? 600
+        };
+
+        const cacheByComp = new Map();
+        if (!forceRefresh && Array.isArray(options.cachedRows)) {
+            options.cachedRows.forEach(row => {
+                if (row && row.competencia && row.dados_json) {
+                    cacheByComp.set(row.competencia, row);
+                }
+            });
+        }
+
+        // 1. Caminho otimizado: buscar metadados leves e baixar 1 competência por vez
+        //    Evita agregação monolítica >35MB em uma única chamada RPC (HTTP 520/521/timeout em municípios grandes como Bacabal-MA)
+        let metaRows = null;
+        let restMetaErr = null;
+
+        try {
+            metaRows = await this._withRetry(async () => {
+                const { data, error } = await this.client
+                    .from('producao_sia')
+                    .select('id, municipio_id, competencia, nome_arquivo, importado_em, importado_por')
+                    .eq('municipio_id', municipioId)
+                    .order('competencia', { ascending: true });
+                if (error) throw new Error(error.message || 'Falha ao consultar metadados da produção SIA/SUS');
+                return Array.isArray(data) ? data : [];
+            }, retryOpts);
+        } catch (err) {
+            restMetaErr = err;
+            console.warn('Consulta REST de metadados producao_sia falhou, tentando fallback RPC:', err);
+        }
+
+        if (Array.isArray(metaRows)) {
+            if (metaRows.length === 0) return [];
+
+            const results = [];
+            const total = metaRows.length;
+
+            for (let i = 0; i < total; i++) {
+                const meta = metaRows[i];
+                const cached = cacheByComp.get(meta.competencia);
+                const cacheHit = !forceRefresh && cached &&
+                    cached.id === meta.id &&
+                    cached.importado_em === meta.importado_em &&
+                    cached.dados_json;
+
+                if (cacheHit) {
+                    results.push(cached);
+                    if (onProgress) {
+                        onProgress({ loaded: i + 1, total, competencia: meta.competencia, fromCache: true });
+                    }
+                    continue;
+                }
+
+                const fullRow = await this._withRetry(async () => {
+                    const { data, error } = await this.client
+                        .from('producao_sia')
+                        .select('id, municipio_id, competencia, nome_arquivo, dados_json, importado_em, importado_por')
+                        .eq('id', meta.id)
+                        .maybeSingle();
+                    if (error) throw new Error(error.message || `Falha ao carregar competência ${meta.competencia}`);
+                    if (!data) throw new Error(`Competência ${meta.competencia} retornou vazia`);
+                    return data;
+                }, retryOpts);
+
+                results.push(fullRow);
+                if (onProgress) {
+                    onProgress({ loaded: i + 1, total, competencia: meta.competencia, fromCache: false });
+                }
+            }
+
+            return results;
+        }
+
+        // 2. Fallback para RPC apenas se REST direto estiver indisponível/bloqueado
+        try {
+            const rpcData = await this._withRetry(
+                () => this._rpc('fn_carregar_producao_sia', { p_municipio_id: municipioId }),
+                retryOpts
+            );
+            return Array.isArray(rpcData) ? rpcData : [];
+        } catch (rpcErr) {
+            console.error('Erro ao carregar produção SIA/SUS (REST e RPC):', restMetaErr, rpcErr);
+            throw new Error(rpcErr?.message || restMetaErr?.message || 'Falha ao carregar base de dados na nuvem');
+        }
     },
 
     async deleteProducaoSia(municipioId, competencia) {

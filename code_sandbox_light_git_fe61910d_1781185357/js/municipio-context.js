@@ -7,6 +7,9 @@
 
 const MunicipioContext = {
     _STORAGE_KEY: 'argos_municipio_ativo',
+    _loadingPromise: null,
+    _loadingMunicipioId: null,
+    _loadSeq: 0,
 
     /**
      * Retorna o município ativo da sessão
@@ -98,136 +101,196 @@ const MunicipioContext = {
      * @param {string} municipioId - UUID do município
      * @returns {Promise<boolean>} sucesso
      */
-    async carregarMunicipio(municipioId) {
+    async carregarMunicipio(municipioId, options = {}) {
         const activeUser = this.getUserSession();
         if (!activeUser || (typeof document !== 'undefined' && document.body && !document.body.classList.contains('logged-in'))) {
             if (typeof hideLoading === 'function') hideLoading();
             return false;
         }
-        try {
-            showLoading('Carregando dados do município...');
+        if (!municipioId) {
+            if (typeof hideLoading === 'function') hideLoading();
+            return false;
+        }
 
-            // 1. Buscar dados de produção
-            const producaoList = await SupabaseService.loadProducaoSia(municipioId);
-            
-            if (!producaoList || producaoList.length === 0) {
-                hideLoading();
-                showToast('⚠️ Nenhum dado de produção encontrado para este município na nuvem.', 'warn');
-                return false;
-            }
+        const forceRefresh = options && options.forceRefresh === true;
 
-            // 2. Montar window.datasets a partir dos dados_json e reparar registros legados se necessário
-            window.datasets = producaoList.map(p => {
-                const parsed = typeof p.dados_json === 'string' ? JSON.parse(p.dados_json) : p.dados_json;
-                return parsed;
-            });
-            if (typeof Parser !== 'undefined' && typeof Parser.repairDatasets === 'function') {
-                Parser.repairDatasets(window.datasets);
-            }
+        // Deduplicar cliques repetidos no mesmo município enquanto já está carregando
+        if (this._loadingPromise && this._loadingMunicipioId === municipioId && !forceRefresh) {
+            return this._loadingPromise;
+        }
 
-            // 3. Salvar cache local por município
-            const cacheKey = 'datasets_' + municipioId;
-            await AppDB.setItem(cacheKey, window.datasets);
-            // Salvar também na chave padrão para compatibilidade
-            await AppDB.setItem('datasets', window.datasets);
+        const mySeq = ++this._loadSeq;
+        this._loadingMunicipioId = municipioId;
 
-            // 4. Definir município ativo
-            const municipioInfo = producaoList[0];
-            // Buscar nome e UF do primeiro dataset ou do registro do município
-            const primeiroDataset = window.datasets[0];
-            const nome = primeiroDataset.municipio || '';
-            const uf = primeiroDataset.uf || '';
-            this.setAtivo(municipioId, nome, uf);
-
-            // 5. Carregar logomarca EXCLUSIVA do município selecionado
+        const runLoad = async () => {
             try {
-                let logo = await SupabaseService.loadLogoPorMunicipio(municipioId);
-                let base64Logo = (logo && SupabaseService.isValidLogoDataUrl(logo.logo_base64))
-                    ? logo.logo_base64
-                    : null;
+                showLoading('Carregando dados do município...');
 
-                // Se houver registro legado com mesmo nome/UF (ex.: acentuação diferente), apenas consultar sem copiar de outros municípios
-                if (!base64Logo && typeof SupabaseService.listarMunicipios === 'function') {
-                    const todosMuns = await SupabaseService.listarMunicipios();
-                    const normAtual = SupabaseService.normalizeMunicipio(nome);
-                    const ufAtual = String(uf || '').trim().toUpperCase();
-                    const duplicados = (todosMuns || []).filter(m =>
-                        m.id !== municipioId &&
-                        SupabaseService.normalizeMunicipio(m.nome) === normAtual &&
-                        (!ufAtual || String(m.uf || '').trim().toUpperCase() === ufAtual)
-                    );
-                    for (const dup of duplicados) {
-                        const dupLogo = await SupabaseService.loadLogoPorMunicipio(dup.id);
-                        if (dupLogo && SupabaseService.isValidLogoDataUrl(dupLogo.logo_base64)) {
-                            base64Logo = dupLogo.logo_base64;
-                            break;
-                        }
+                // Ler cache local de linhas da nuvem para sincronização incremental (evita baixar 40MB repetidamente)
+                let cachedRows = null;
+                if (!forceRefresh && typeof AppDB !== 'undefined' && typeof AppDB.getItem === 'function') {
+                    try {
+                        cachedRows = await AppDB.getItem('producao_cloud_' + municipioId);
+                    } catch (cacheReadErr) {
+                        console.warn('Cache local producao_cloud indisponível:', cacheReadErr);
                     }
                 }
 
-                if (base64Logo) {
-                    localStorage.setItem('argos_custom_logo', base64Logo);
-                } else {
-                    localStorage.removeItem('argos_custom_logo');
-                }
-                if (typeof updateLogoPreview === 'function') updateLogoPreview();
-            } catch (logoErr) {
-                console.error('Erro ao carregar logo do município:', logoErr);
-            }
-
-            // 6. Carregar histórico global de logos (somente imagens válidas, sem sobrescrever a logo ativa do município)
-            try {
-                const cloudHistory = await SupabaseService.loadLogoHistory();
-                let localHistory = (await AppDB.getItem('logos_history')) || [];
-                let merged = [...new Set([...(cloudHistory || []), ...localHistory])]
-                    .filter(item => SupabaseService.isValidLogoDataUrl(item));
-                const activeLogo = localStorage.getItem('argos_custom_logo');
-                if (activeLogo && SupabaseService.isValidLogoDataUrl(activeLogo) && !merged.includes(activeLogo)) {
-                    merged.unshift(activeLogo);
-                }
-                await AppDB.setItem('logos_history', merged.slice(0, 10));
-                if (typeof renderLogoHistory === 'function') renderLogoHistory();
-            } catch (histErr) {
-                console.error('Erro ao carregar histórico global de logos:', histErr);
-            }
-
-            // 7. Carregar Portaria para o município
-            const agg = buildAggregatedData(window.datasets);
-            if (agg) {
-                await PortariaModule.loadPortariaForMunicipio(agg.municipio, agg.uf);
-                loadData(agg);
-            }
-
-            // 8. Registrar importações no histórico local
-            try {
-                let imports = await AppDB.getItem('imported_files') || [];
-                // Limpar importações antigas de faturamento (SIA/SUS) e recriar do que veio da nuvem
-                imports = imports.filter(i => i.type !== 'SIA/SUS');
-                producaoList.forEach(p => {
-                    imports.push({
-                        id: 'sia_cloud_' + (p.id || Date.now()),
-                        fileName: p.nome_arquivo || 'Nuvem',
-                        importDate: p.importado_em ? new Date(p.importado_em).toLocaleDateString('pt-BR') : '—',
-                        type: 'SIA/SUS',
-                        competencia: p.competencia
-                    });
+                // 1. Buscar dados de produção (por competência, com retry e progresso)
+                const producaoList = await SupabaseService.loadProducaoSia(municipioId, {
+                    cachedRows,
+                    forceRefresh,
+                    onProgress: (info) => {
+                        if (mySeq !== this._loadSeq) return;
+                        if (info && info.total > 0) {
+                            const statusTxt = info.fromCache
+                                ? `Validando competências (${info.loaded}/${info.total}) — ${info.competencia}`
+                                : `Baixando competências (${info.loaded}/${info.total}) — ${info.competencia}`;
+                            showLoading('Carregando dados do município...', statusTxt);
+                        }
+                    }
                 });
-                await AppDB.setItem('imported_files', imports);
-            } catch (impErr) {
-                console.error('Erro ao recriar histórico de importações:', impErr);
+
+                // Se outra seleção de município foi disparada durante o download, descartar resultado obsoleto
+                if (mySeq !== this._loadSeq) {
+                    return false;
+                }
+                
+                if (!producaoList || producaoList.length === 0) {
+                    hideLoading();
+                    showToast('⚠️ Nenhum dado de produção encontrado para este município na nuvem.', 'warn');
+                    return false;
+                }
+
+                // 2. Montar window.datasets a partir dos dados_json e reparar registros legados se necessário
+                window.datasets = producaoList.map(p => {
+                    const parsed = typeof p.dados_json === 'string' ? JSON.parse(p.dados_json) : p.dados_json;
+                    return parsed;
+                });
+                if (typeof Parser !== 'undefined' && typeof Parser.repairDatasets === 'function') {
+                    Parser.repairDatasets(window.datasets);
+                }
+
+                // 3. Salvar cache local por município (best-effort para não bloquear caso cota local seja atingida)
+                try {
+                    const cacheKey = 'datasets_' + municipioId;
+                    await AppDB.setItem(cacheKey, window.datasets);
+                    await AppDB.setItem('datasets', window.datasets);
+                    await AppDB.setItem('producao_cloud_' + municipioId, producaoList);
+                } catch (cacheWriteErr) {
+                    console.warn('Aviso ao gravar cache local do município:', cacheWriteErr);
+                }
+
+                // 4. Definir município ativo
+                const primeiroDataset = window.datasets[0];
+                const nome = primeiroDataset.municipio || '';
+                const uf = primeiroDataset.uf || '';
+                this.setAtivo(municipioId, nome, uf);
+
+                // 5. Carregar logomarca EXCLUSIVA do município selecionado
+                try {
+                    let logo = await SupabaseService.loadLogoPorMunicipio(municipioId);
+                    let base64Logo = (logo && SupabaseService.isValidLogoDataUrl(logo.logo_base64))
+                        ? logo.logo_base64
+                        : null;
+
+                    // Se houver registro legado com mesmo nome/UF (ex.: acentuação diferente), apenas consultar sem copiar de outros municípios
+                    if (!base64Logo && typeof SupabaseService.listarMunicipios === 'function') {
+                        const todosMuns = await SupabaseService.listarMunicipios();
+                        const normAtual = SupabaseService.normalizeMunicipio(nome);
+                        const ufAtual = String(uf || '').trim().toUpperCase();
+                        const duplicados = (todosMuns || []).filter(m =>
+                            m.id !== municipioId &&
+                            SupabaseService.normalizeMunicipio(m.nome) === normAtual &&
+                            (!ufAtual || String(m.uf || '').trim().toUpperCase() === ufAtual)
+                        );
+                        for (const dup of duplicados) {
+                            const dupLogo = await SupabaseService.loadLogoPorMunicipio(dup.id);
+                            if (dupLogo && SupabaseService.isValidLogoDataUrl(dupLogo.logo_base64)) {
+                                base64Logo = dupLogo.logo_base64;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (mySeq !== this._loadSeq) return false;
+
+                    if (base64Logo) {
+                        localStorage.setItem('argos_custom_logo', base64Logo);
+                    } else {
+                        localStorage.removeItem('argos_custom_logo');
+                    }
+                    if (typeof updateLogoPreview === 'function') updateLogoPreview();
+                } catch (logoErr) {
+                    console.error('Erro ao carregar logo do município:', logoErr);
+                }
+
+                // 6. Carregar histórico global de logos (somente imagens válidas, sem sobrescrever a logo ativa do município)
+                try {
+                    const cloudHistory = await SupabaseService.loadLogoHistory();
+                    let localHistory = (await AppDB.getItem('logos_history')) || [];
+                    let merged = [...new Set([...(cloudHistory || []), ...localHistory])]
+                        .filter(item => SupabaseService.isValidLogoDataUrl(item));
+                    const activeLogo = localStorage.getItem('argos_custom_logo');
+                    if (activeLogo && SupabaseService.isValidLogoDataUrl(activeLogo) && !merged.includes(activeLogo)) {
+                        merged.unshift(activeLogo);
+                    }
+                    await AppDB.setItem('logos_history', merged.slice(0, 10));
+                    if (typeof renderLogoHistory === 'function') renderLogoHistory();
+                } catch (histErr) {
+                    console.error('Erro ao carregar histórico global de logos:', histErr);
+                }
+
+                if (mySeq !== this._loadSeq) return false;
+
+                // 7. Carregar Portaria para o município
+                const agg = buildAggregatedData(window.datasets);
+                if (agg) {
+                    await PortariaModule.loadPortariaForMunicipio(agg.municipio, agg.uf);
+                    loadData(agg);
+                }
+
+                // 8. Registrar importações no histórico local
+                try {
+                    let imports = await AppDB.getItem('imported_files') || [];
+                    // Limpar importações antigas de faturamento (SIA/SUS) e recriar do que veio da nuvem
+                    imports = imports.filter(i => i.type !== 'SIA/SUS');
+                    producaoList.forEach(p => {
+                        imports.push({
+                            id: 'sia_cloud_' + (p.id || Date.now()),
+                            fileName: p.nome_arquivo || 'Nuvem',
+                            importDate: p.importado_em ? new Date(p.importado_em).toLocaleDateString('pt-BR') : '—',
+                            type: 'SIA/SUS',
+                            competencia: p.competencia
+                        });
+                    });
+                    await AppDB.setItem('imported_files', imports);
+                } catch (impErr) {
+                    console.error('Erro ao recriar histórico de importações:', impErr);
+                }
+
+                hideLoading();
+                await renderArquivosManager();
+                showToast(`✅ Município ${nome}-${uf} carregado com ${window.datasets.length} competência(s)!`, 'success');
+                return true;
+
+            } catch (e) {
+                console.error('Erro ao carregar município:', e);
+                if (mySeq === this._loadSeq) {
+                    hideLoading();
+                    showToast('❌ Erro ao carregar dados do município: ' + (e?.message || 'falha de conexão'), 'error');
+                }
+                return false;
+            } finally {
+                if (mySeq === this._loadSeq) {
+                    this._loadingPromise = null;
+                    this._loadingMunicipioId = null;
+                }
             }
+        };
 
-            hideLoading();
-            await renderArquivosManager();
-            showToast(`✅ Município ${nome}-${uf} carregado com ${window.datasets.length} competência(s)!`, 'success');
-            return true;
-
-        } catch (e) {
-            console.error('Erro ao carregar município:', e);
-            hideLoading();
-            showToast('❌ Erro ao carregar dados do município: ' + e.message, 'error');
-            return false;
-        }
+        this._loadingPromise = runLoad();
+        return this._loadingPromise;
     },
 
     /**
