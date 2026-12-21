@@ -1061,7 +1061,7 @@ function loadData(data) {
         window.FnsModule.render();
     }
 
-    // Reindexar base completa no Raio-X / Consulta Reversa
+    // Reindexar base completa no Rastreio 360° / Consulta Reversa
     if (window.ExploradorModule && typeof window.ExploradorModule.refreshBase === 'function') {
         window.ExploradorModule.refreshBase(data);
     }
@@ -2220,7 +2220,7 @@ function renderDashboardUnidades(d) {
 
             return `<tr onclick="abrirUnidadeDetalhe('${u.id}')" style="cursor: pointer;" title="Clique para ver evolução mensal da unidade">
                 <td class="text-center" data-label="Ranking"><span class="${rankClass}">${i+1}º</span></td>
-                <td data-label="Unidade"><strong>${u.nome}</strong><button type="button" class="btn-unit-raiox-inline" onclick="event.stopPropagation(); if (window.ExploradorModule) ExploradorModule.openEntity('unidade', '${u.id}');" title="Abrir Raio-X 360° desta unidade"><i class="fas fa-crosshairs"></i> Raio-X</button><br><span class="text-muted" style="font-size:.7rem;">${u.tipo || ''} ${u.cnes ? '· CNES: ' + u.cnes : ''}</span></td>
+                <td data-label="Unidade"><strong>${u.nome}</strong><button type="button" class="btn-unit-raiox-inline" onclick="event.stopPropagation(); if (window.ExploradorModule) ExploradorModule.openEntity('unidade', '${u.id}');" title="Abrir Rastreio 360° desta unidade"><i class="fas fa-crosshairs"></i> Rastreio 360°</button><br><span class="text-muted" style="font-size:.7rem;">${u.tipo || ''} ${u.cnes ? '· CNES: ' + u.cnes : ''}</span></td>
                 <td class="text-right mono" data-label="Qtd. Apresentada">${fmt.numero(u.qtdApresentada)}</td>
                 <td class="text-right mono" data-label="Qtd. Aprovada">${fmt.numero(u.qtdAprovada)}</td>
                 <td class="text-right" data-label="% Aprovação (Qtd)">${pctBarQtd}</td>
@@ -2431,7 +2431,7 @@ function renderDashboardProcedimentos(d) {
                             </button>
                         </div>
                         <button type="button" class="btn-open-raiox" onclick="event.stopPropagation(); if (window.ExploradorModule) ExploradorModule.openEntity('procedimento', '${p.codigo}');">
-                            <i class="fas fa-crosshairs"></i> Abrir no Raio-X (Mês a Mês)
+                            <i class="fas fa-crosshairs"></i> Abrir no Rastreio 360° (Mês a Mês)
                         </button>
                     </div>
                     <div id="proc-pane-unidades-${safeKey}">
@@ -2579,7 +2579,7 @@ function renderDashboardCbo(d) {
                             </button>
                         </div>
                         <button type="button" class="btn-open-raiox" onclick="event.stopPropagation(); if (window.ExploradorModule) ExploradorModule.openEntity('cbo', '${c.codigo}');">
-                            <i class="fas fa-crosshairs"></i> Abrir no Raio-X (Mês a Mês)
+                            <i class="fas fa-crosshairs"></i> Abrir no Rastreio 360° (Mês a Mês)
                         </button>
                     </div>
                     <div id="cbo-pane-unidades-${safeKey}">

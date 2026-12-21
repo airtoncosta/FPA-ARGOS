@@ -1,6 +1,6 @@
 /**
  * ARGOS — explorador-module.js
- * Controlador da UI do Raio-X / Consulta Reversa Multidimensional
+ * Controlador da UI do Rastreio 360° / Consulta Reversa Multidimensional
  * Inclui Omnibox, Evolução Mês a Mês (Tabela + Matriz Pivô + Gráficos) e Command Palette (Ctrl+K).
  */
 window.ExploradorModule = (function () {
@@ -368,7 +368,7 @@ window.ExploradorModule = (function () {
             });
         });
 
-        // Omnibox dentro da seção Raio-X
+        // Omnibox dentro da seção Rastreio 360°
         const omniInput = document.getElementById('expOmniboxInput');
         const omniClear = document.getElementById('btnExpOmniboxClear');
         if (omniInput) {
@@ -750,7 +750,7 @@ window.ExploradorModule = (function () {
             emptyWrap.innerHTML = `<div class="exp-suggest-card" style="text-align:center; padding: 2rem;">
                 <i class="fas fa-database" style="font-size: 2rem; color: var(--gray-400); margin-bottom: 0.6rem;"></i>
                 <h4 style="justify-content:center;">Nenhuma base SIA/SUS carregada</h4>
-                <p style="font-size:0.84rem; color:var(--gray-500);">Importe arquivos TXT do SIA/SUS ou selecione um município ativo para usar o Raio-X / Consulta Reversa.</p>
+                <p style="font-size:0.84rem; color:var(--gray-500);">Importe arquivos TXT do SIA/SUS ou selecione um município ativo para usar o Rastreio 360° / Consulta Reversa.</p>
             </div>`;
             return;
         }
@@ -837,8 +837,8 @@ window.ExploradorModule = (function () {
                     </div>
                 </div>
                 <div class="exp-entity-actions">
-                    <button type="button" class="btn-exp-export btn-exp-pdf" id="btnExpExportPDF" onclick="ExploradorModule.exportPDF()" title="Exportar Raio-X em PDF institucional">
-                        <i class="fas fa-file-pdf"></i><span>PDF Raio-X</span>
+                    <button type="button" class="btn-exp-export btn-exp-pdf" id="btnExpExportPDF" onclick="ExploradorModule.exportPDF()" title="Exportar Rastreio 360° em PDF institucional">
+                        <i class="fas fa-file-pdf"></i><span>PDF Rastreio 360°</span>
                     </button>
                     <button type="button" class="btn-exp-export btn-exp-excel" id="btnExpExportExcel" onclick="ExploradorModule.exportExcel()" title="Exportar planilha estruturada em Excel (.xlsx)">
                         <i class="fas fa-file-excel"></i><span>Excel (.xlsx)</span>
@@ -1107,7 +1107,7 @@ window.ExploradorModule = (function () {
                     <div style="font-size:0.71rem; color:var(--gray-500); display:flex; align-items:center; gap:0.4rem; flex-wrap:wrap; margin-top:2px;">
                         <span>CNES: ${esc(u.cnes || '—')}</span>
                         ${cnesInlineBadge}
-                        <button type="button" class="btn-unit-raiox-inline" onclick="event.stopPropagation(); ExploradorModule.selectTarget('unidade', '${esc(u.uId)}')" title="Abrir Raio-X 360° desta unidade">Raio-X 360°</button>
+                        <button type="button" class="btn-unit-raiox-inline" onclick="event.stopPropagation(); ExploradorModule.selectTarget('unidade', '${esc(u.uId)}')" title="Abrir Rastreio 360° desta unidade">Rastreio 360°</button>
                     </div>
                 </td>
                 <td class="text-right mono">${fmtNum(u.qtdAprovada)}</td>
@@ -1533,7 +1533,7 @@ window.ExploradorModule = (function () {
             const hInfo = await window.PDFExport.drawUnifiedHeader(
                 doc,
                 base,
-                `RAIO-X MULTIDIMENSIONAL — ${tipoLabel}`,
+                `RASTREIO 360° — ${tipoLabel}`,
                 pageW,
                 margin,
                 { customLine3: `${t.code} — ${t.title}`, extraFilterText: extraFilterParts }
@@ -1659,7 +1659,7 @@ window.ExploradorModule = (function () {
             }
         }
 
-        const fileName = `ARGOS_RaioX_${sanitizeFilenamePart(t.type).toUpperCase()}_${sanitizeFilenamePart(t.code)}_${sanitizeFilenamePart(base.municipio || 'Municipio')}.pdf`;
+        const fileName = `ARGOS_Rastreio360_${sanitizeFilenamePart(t.type).toUpperCase()}_${sanitizeFilenamePart(t.code)}_${sanitizeFilenamePart(base.municipio || 'Municipio')}.pdf`;
         doc.save(fileName);
         if (typeof window.showToast === 'function') window.showToast(`✅ PDF exportado: ${fileName}`, 'success');
     }
@@ -1711,7 +1711,7 @@ window.ExploradorModule = (function () {
 
         // Aba 1: Resumo_e_Unidades
         const ws1 = wb.addWorksheet('Resumo_e_Unidades');
-        applySheetHeader(ws1, 9, `RAIO-X MULTIDIMENSIONAL — ${tipoLabel}`);
+        applySheetHeader(ws1, 9, `RASTREIO 360° — ${tipoLabel}`);
         const unidades = sortUnits(res.unidades);
         const h1 = ws1.addRow(['CNES', 'Unidade', 'Qtd. Apresentada', 'Qtd. Aprovada', 'Qtd. Glosada', 'Valor Apresentado (R$)', 'Valor Aprovado (R$)', 'Valor Glosado (R$)', '% Participação']);
         styleHeaderRow(h1);
@@ -1785,7 +1785,7 @@ window.ExploradorModule = (function () {
         const blob = new window.Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
         const url = window.URL.createObjectURL(blob);
         const a = document.createElement('a');
-        const fileName = `ARGOS_RaioX_${sanitizeFilenamePart(t.type).toUpperCase()}_${sanitizeFilenamePart(t.code)}_${sanitizeFilenamePart(base.municipio || 'Municipio')}.xlsx`;
+        const fileName = `ARGOS_Rastreio360_${sanitizeFilenamePart(t.type).toUpperCase()}_${sanitizeFilenamePart(t.code)}_${sanitizeFilenamePart(base.municipio || 'Municipio')}.xlsx`;
         a.href = url;
         a.download = fileName;
         document.body.appendChild(a);

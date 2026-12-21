@@ -352,11 +352,13 @@ test('app.js: aggregateLinhas popula unidades em procedimentos e cbos, e renderD
     assert.match(tbodyProc.innerHTML, /Unidades que Executaram/);
     assert.match(tbodyProc.innerHTML, /HOSPITAL MUNICIPAL LAURA VASCONCELOS/);
     assert.match(tbodyProc.innerHTML, /ExploradorModule\.openEntity\('procedimento'/);
+    assert.match(tbodyProc.innerHTML, /Abrir no Rastreio 360°/);
 
     ctx.renderDashboardCbo(agg);
     assert.match(tbodyCbo.innerHTML, /Unidades com Produção/);
     assert.match(tbodyCbo.innerHTML, /UPA 24H BACABAL/);
     assert.match(tbodyCbo.innerHTML, /ExploradorModule\.openEntity\('cbo'/);
+    assert.match(tbodyCbo.innerHTML, /Abrir no Rastreio 360°/);
 });
 
 test('index.html: contrato UI do Raio-X (menu lateral, secao, header Ctrl+K, modal e scripts)', () => {
@@ -364,6 +366,8 @@ test('index.html: contrato UI do Raio-X (menu lateral, secao, header Ctrl+K, mod
     assert.match(html, /css\/explorador\.css/);
     assert.match(html, /id="btnOpenQuickSearch"/);
     assert.match(html, /data-section="explorador"/);
+    assert.match(html, /<span>Rastreio 360°<\/span>/);
+    assert.doesNotMatch(html, /Raio-X \(Consulta\)/);
     assert.match(html, /id="section-explorador"/);
     assert.match(html, /id="modalQuickSearch"/);
     assert.match(html, /js\/explorador-engine\.js/);
@@ -707,7 +711,7 @@ test('ExploradorModule: aba Cruzamento CNES + exportPDF e exportExcel com cabeca
     await ctx.ExploradorModule.exportPDF();
     assert.equal(pdfHeaderCalled, true);
     assert.ok(pdfTablesCount >= 2);
-    assert.match(String(pdfSavedFile || ''), /ARGOS_RaioX_CBO_225125/i);
+    assert.match(String(pdfSavedFile || ''), /ARGOS_Rastreio360_CBO_225125/i);
 
     // Exportar Excel
     await ctx.ExploradorModule.exportExcel();
