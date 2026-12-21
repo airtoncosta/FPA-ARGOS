@@ -282,13 +282,38 @@ window.ExploradorModule = (function () {
     }
 
     function refreshBase(data, opts = {}) {
+        const prevMun = state.data && window.ExploradorEngine
+            ? window.ExploradorEngine.normalizeText(`${state.data.municipio || ''}|${state.data.uf || ''}`)
+            : '';
+        const nextMun = data && window.ExploradorEngine
+            ? window.ExploradorEngine.normalizeText(`${data.municipio || ''}|${data.uf || ''}`)
+            : '';
+        const munChanged = Boolean(prevMun && nextMun && prevMun !== nextMun) || (!data && Boolean(state.data));
+
         state.data = data || null;
         state.index = (data && window.ExploradorEngine)
             ? window.ExploradorEngine.buildSearchIndex(data)
             : null;
+
+        if (munChanged) {
+            state.selectedTarget = null;
+            state.lastResult = null;
+            state.lastCnesCross = null;
+            state.cnesData = null;
+            state.filters = { ano: 'all', competencia: 'all', situacao: 'all', onlyZerados: false, unitSearch: '' };
+            state.expandedUnits.clear();
+            state.expandedCnesKeys.clear();
+            const omniInput = document.getElementById('expOmniboxInput');
+            const omniClear = document.getElementById('btnExpOmniboxClear');
+            const unitInput = document.getElementById('expUnitSearch');
+            if (omniInput) omniInput.value = '';
+            if (omniClear) omniClear.classList.add('hidden');
+            if (unitInput) unitInput.value = '';
+        }
+
         populatePeriodControls();
 
-        if (!opts.silentRender && typeof window !== 'undefined' && window.APP_STATE && window.APP_STATE.activeSection === 'explorador') {
+        if (munChanged || (!opts.silentRender && typeof window !== 'undefined' && window.APP_STATE && window.APP_STATE.activeSection === 'explorador')) {
             render();
         }
     }
@@ -542,8 +567,10 @@ window.ExploradorModule = (function () {
         const q = input ? input.value.trim() : '';
         if (!q && state.qsType === 'all') {
             const recents = loadRecent();
-            const topCbos = index.sugestoes.cbos.slice(0, 4);
-            const topProcs = index.sugestoes.procedimentos.slice(0, 4);
+            const seenKeys = new Set(recents.map(r => `${r.type}::${r.code}`));
+            const topCbos = index.sugestoes.cbos.filter(it => !seenKeys.has(`${it.type}::${it.code}`)).slice(0, 4);
+            topCbos.forEach(it => seenKeys.add(`${it.type}::${it.code}`));
+            const topProcs = index.sugestoes.procedimentos.filter(it => !seenKeys.has(`${it.type}::${it.code}`)).slice(0, 4);
             const combined = [...recents, ...topCbos, ...topProcs];
             state.qsItems = combined;
 
@@ -702,7 +729,7 @@ window.ExploradorModule = (function () {
             return `<span class="exp-delta exp-delta-zero" title="Tinha produção anterior e zerou em ${esc(v.ultimoCmp)}"><i class="fas fa-exclamation-triangle"></i> Zerou (${esc(v.ultimoCmp)})</span>`;
         }
         if (v.novoNoUltimo) {
-            return `<span class="exp-delta exp-delta-new" title="Iniciou produção em ${esc(v.ultimoCmp)}"><i class="fas fa-sparkles"></i> Novo</span>`;
+            return `<span class="exp-delta exp-delta-new" title="Iniciou produção em ${esc(v.ultimoCmp)}"><i class="fas fa-star"></i> Novo</span>`;
         }
         const useQtd = state.displayMode === 'qtd' || (v.deltaVal === 0 && v.deltaQtd !== 0);
         const delta = useQtd ? v.deltaQtd : v.deltaVal;
@@ -727,7 +754,10 @@ window.ExploradorModule = (function () {
             case 'glosa_desc':
                 return list.sort((a, b) => (b.valGlosado - a.valGlosado) || (b.qtdGlosada - a.qtdGlosada));
             case 'delta_down':
-                return list.sort((a, b) => ((a.variacaoUltimoMes?.deltaVal || 0) - (b.variacaoUltimoMes?.deltaVal || 0)));
+                return list.sort((a, b) =>
+                    ((a.variacaoUltimoMes?.deltaVal || 0) - (b.variacaoUltimoMes?.deltaVal || 0)) ||
+                    ((a.variacaoUltimoMes?.deltaQtd || 0) - (b.variacaoUltimoMes?.deltaQtd || 0))
+                );
             case 'nome_asc':
                 return list.sort((a, b) => a.nome.localeCompare(b.nome));
             case 'val_desc':
@@ -1094,7 +1124,7 @@ window.ExploradorModule = (function () {
                 : null;
             const cnesInlineBadge = cnesUnitInfo
                 ? (cnesUnitInfo.status === 'CONFORME'
-                    ? `<span class="exp-cnes-badge exp-cnes-ok" title="Lotação confirmada no CNES vigente: ${cnesUnitInfo.qtdProfissionais} profissional(is), ${cnesUnitInfo.chAmbTotal}h amb./sem"><i class="fas fa-check-circle"></i> ${cnesUnitInfo.qtdProfissionais} prof. CNES (${cnesUnitInfo.chAmbTotal}h)</span>`
+                    ? `<span class="exp-cnes-badge exp-cnes-ok" title="Lotação confirmada no CNES vigente (${esc(cnesUnitInfo.cnes)}): ${cnesUnitInfo.qtdProfissionais} profissional(is), ${cnesUnitInfo.chAmbTotal}h amb./sem"><i class="fas fa-check-circle"></i> ${cnesUnitInfo.qtdProfissionais} prof. CNES (${cnesUnitInfo.chAmbTotal}h)${normCnes && normCnes !== cnesUnitInfo.cnes ? ` · ${esc(cnesUnitInfo.cnes)}` : ''}</span>`
                     : `<span class="exp-cnes-badge exp-cnes-risco" title="Produção faturada no SIA sem profissional ativo neste CBO no CNES vigente"><i class="fas fa-exclamation-triangle"></i> Sem vínculo CNES</span>`)
                 : '';
 
@@ -1158,10 +1188,16 @@ window.ExploradorModule = (function () {
         }
 
         // Calcular valor máximo de célula para sombreamento suave
+        // Se todos os valores financeiros forem zero (ex.: procedimentos APS com vl_sa = 0), usar quantidade.
+        let useQtyHeat = state.displayMode === 'qtd';
+        if (!useQtyHeat) {
+            const hasAnyVal = unidades.some(u => u.serieMensal.some(m => m.valAprovado > 0));
+            if (!hasAnyVal) useQtyHeat = true;
+        }
         let maxCell = 0;
         unidades.forEach(u => {
             u.serieMensal.forEach(m => {
-                const v = state.displayMode === 'qtd' ? m.qtdAprovada : m.valAprovado;
+                const v = useQtyHeat ? m.qtdAprovada : m.valAprovado;
                 if (v > maxCell) maxCell = v;
             });
         });
@@ -1175,7 +1211,7 @@ window.ExploradorModule = (function () {
         const headerCols = cmps.map(c => `<th class="text-right">${esc(c)}</th>`).join('');
         const bodyRows = unidades.map(u => {
             const cells = u.serieMensal.map((m, idx) => {
-                const metricVal = state.displayMode === 'qtd' ? m.qtdAprovada : m.valAprovado;
+                const metricVal = useQtyHeat ? m.qtdAprovada : m.valAprovado;
                 const isLast = idx === u.serieMensal.length - 1;
                 const isZeroAlert = isLast && u.variacaoUltimoMes && u.variacaoUltimoMes.zerouNoUltimo;
                 const intensity = maxCell > 0 && metricVal > 0 ? Math.min(0.24, 0.04 + (metricVal / maxCell) * 0.2) : 0;
@@ -1561,7 +1597,7 @@ window.ExploradorModule = (function () {
 
         curY = (doc.lastAutoTable ? doc.lastAutoTable.finalY : curY + 20) + 6;
 
-        // Tabela 1: Unidades (ou CBOs se Unidade)
+        // Tabela 1: Unidades (ou CBOs + Procedimentos se Unidade)
         if (t.type === 'unidade') {
             doc.autoTable({
                 startY: curY,
@@ -1573,6 +1609,21 @@ window.ExploradorModule = (function () {
                 styles: { fontSize: 7.5 },
                 headStyles: { fillColor: [21, 101, 192], textColor: 255 }
             });
+
+            if (Array.isArray(res.procedimentosUnidade) && res.procedimentosUnidade.length > 0) {
+                curY = (doc.lastAutoTable ? doc.lastAutoTable.finalY : curY + 30) + 8;
+                if (curY > 165) { doc.addPage(); curY = 18; }
+                doc.autoTable({
+                    startY: curY,
+                    margin: { left: margin, right: margin },
+                    head: [['#', 'Código', 'Procedimento SIGTAP', 'CBOs', 'Qtd. Aprovada', 'Valor Aprovado', 'Glosa (R$)']],
+                    body: res.procedimentosUnidade.slice(0, 60).map((p, i) => [
+                        i + 1, p.code, p.label, fmtNum(p.qtdCbos), fmtNum(p.qtdAprovada), fmtMoeda(p.valAprovado), fmtMoeda(p.valGlosado)
+                    ]),
+                    styles: { fontSize: 7.0 },
+                    headStyles: { fillColor: [15, 76, 129], textColor: 255 }
+                });
+            }
         } else {
             const unidades = sortUnits(res.unidades);
             const hasCnes = Boolean(cross && cross.disponivel);
@@ -1612,6 +1663,11 @@ window.ExploradorModule = (function () {
                 curY = (doc.lastAutoTable ? doc.lastAutoTable.finalY : curY + 30) + 8;
                 if (curY > 165) { doc.addPage(); curY = 18; }
                 const cmps = res.competencias.slice(-10);
+                if (res.competencias.length > cmps.length) {
+                    doc.setFontSize(7.5);
+                    doc.setTextColor(100, 116, 139);
+                    doc.text(`Matriz Mês a Mês exibindo as últimas ${cmps.length} de ${res.competencias.length} competências (baixe o Excel para todas).`, margin, curY - 2);
+                }
                 const matHead = ['Unidade', ...cmps, 'Total (R$)'];
                 const matBody = unidades.map(u => [
                     u.nome,
@@ -1720,40 +1776,67 @@ window.ExploradorModule = (function () {
         });
         ws1.addRow(['TOTAL', `${unidades.length} unidade(s)`, res.resumo.qtdApresentada, res.resumo.qtdAprovada, res.resumo.qtdGlosada, res.resumo.valApresentado, res.resumo.valAprovado, res.resumo.valGlosado, 100]);
 
-        // Aba 2: Matriz_Mes_a_Mes
-        const ws2 = wb.addWorksheet('Matriz_Mes_a_Mes');
+        // Aba 2 e 3: adaptadas conforme tipo (Unidade 360° vs CBO/Procedimento/Subgrupo)
         const cmps = res.competencias || [];
-        applySheetHeader(ws2, Math.max(7, cmps.length + 4), `MATRIZ MÊS A MÊS — ${tipoLabel}`);
-        const h2 = ws2.addRow(['CNES', 'Unidade', ...cmps.map(c => `${c} (R$)`), 'Total Aprovado (R$)', 'Total Qtd.']);
-        styleHeaderRow(h2);
-        unidades.forEach(u => {
-            ws2.addRow([
-                u.cnes || '',
-                u.nome,
-                ...cmps.map(c => (u.porCompetencia && u.porCompetencia[c]) ? u.porCompetencia[c].valAprovado : 0),
-                u.valAprovado,
-                u.qtdAprovada
-            ]);
-        });
-        ws2.addRow([
-            'TOTAL',
-            'TOTAL GERAL',
-            ...cmps.map(c => (res.matrizMensal.totaisPorCompetencia[c] ? res.matrizMensal.totaisPorCompetencia[c].valAprovado : 0)),
-            res.resumo.valAprovado,
-            res.resumo.qtdAprovada
-        ]);
-
-        // Aba 3: Detalhamento_Interno
-        const ws3 = wb.addWorksheet('Detalhamento_Interno');
-        const isCboTarget = t.type === 'cbo' || t.type === 'cbo_familia';
-        applySheetHeader(ws3, 7, `DETALHAMENTO INTERNO POR UNIDADE — ${tipoLabel}`);
-        const h3 = ws3.addRow(['CNES', 'Unidade', isCboTarget ? 'Código Procedimento' : 'Código CBO', isCboTarget ? 'Procedimento' : 'Ocupação / CBO', 'Qtd. Aprovada', 'Valor Aprovado (R$)', 'Valor Glosado (R$)']);
-        styleHeaderRow(h3);
-        unidades.forEach(u => {
-            (u.detalhes || []).forEach(d => {
-                ws3.addRow([u.cnes || '', u.nome, d.code || '', d.label || '', d.qtdAprovada, d.valAprovado, d.valGlosado]);
+        if (t.type === 'unidade') {
+            const wsCbos = wb.addWorksheet('CBOs_da_Unidade');
+            applySheetHeader(wsCbos, Math.max(7, cmps.length + 5), `CBOs DA UNIDADE — ${t.title}`);
+            const hCbo = wsCbos.addRow(['CBO', 'Ocupação', 'Procs Distintos', ...cmps.map(c => `${c} (R$)`), 'Total Aprovado (R$)', 'Total Qtd.', 'Glosa (R$)']);
+            styleHeaderRow(hCbo);
+            (res.cbosUnidade || []).forEach(c => {
+                wsCbos.addRow([
+                    c.code, c.label, c.qtdProcedimentos,
+                    ...cmps.map(cmp => (c.porCompetencia && c.porCompetencia[cmp]) ? c.porCompetencia[cmp].valAprovado : 0),
+                    c.valAprovado, c.qtdAprovada, c.valGlosado
+                ]);
             });
-        });
+
+            const wsProcs = wb.addWorksheet('Procedimentos_da_Unidade');
+            applySheetHeader(wsProcs, Math.max(7, cmps.length + 5), `PROCEDIMENTOS DA UNIDADE — ${t.title}`);
+            const hProc = wsProcs.addRow(['Código', 'Procedimento SIGTAP', 'CBOs', ...cmps.map(c => `${c} (R$)`), 'Total Aprovado (R$)', 'Total Qtd.', 'Glosa (R$)']);
+            styleHeaderRow(hProc);
+            (res.procedimentosUnidade || []).forEach(p => {
+                wsProcs.addRow([
+                    p.code, p.label, p.qtdCbos,
+                    ...cmps.map(cmp => (p.porCompetencia && p.porCompetencia[cmp]) ? p.porCompetencia[cmp].valAprovado : 0),
+                    p.valAprovado, p.qtdAprovada, p.valGlosado
+                ]);
+            });
+        } else {
+            // Aba 2: Matriz_Mes_a_Mes
+            const ws2 = wb.addWorksheet('Matriz_Mes_a_Mes');
+            applySheetHeader(ws2, Math.max(7, cmps.length + 4), `MATRIZ MÊS A MÊS — ${tipoLabel}`);
+            const h2 = ws2.addRow(['CNES', 'Unidade', ...cmps.map(c => `${c} (R$)`), 'Total Aprovado (R$)', 'Total Qtd.']);
+            styleHeaderRow(h2);
+            unidades.forEach(u => {
+                ws2.addRow([
+                    u.cnes || '',
+                    u.nome,
+                    ...cmps.map(c => (u.porCompetencia && u.porCompetencia[c]) ? u.porCompetencia[c].valAprovado : 0),
+                    u.valAprovado,
+                    u.qtdAprovada
+                ]);
+            });
+            ws2.addRow([
+                'TOTAL',
+                'TOTAL GERAL',
+                ...cmps.map(c => (res.matrizMensal.totaisPorCompetencia[c] ? res.matrizMensal.totaisPorCompetencia[c].valAprovado : 0)),
+                res.resumo.valAprovado,
+                res.resumo.qtdAprovada
+            ]);
+
+            // Aba 3: Detalhamento_Interno
+            const ws3 = wb.addWorksheet('Detalhamento_Interno');
+            const isCboTarget = t.type === 'cbo' || t.type === 'cbo_familia';
+            applySheetHeader(ws3, 7, `DETALHAMENTO INTERNO POR UNIDADE — ${tipoLabel}`);
+            const h3 = ws3.addRow(['CNES', 'Unidade', isCboTarget ? 'Código Procedimento' : 'Código CBO', isCboTarget ? 'Procedimento' : 'Ocupação / CBO', 'Qtd. Aprovada', 'Valor Aprovado (R$)', 'Valor Glosado (R$)']);
+            styleHeaderRow(h3);
+            unidades.forEach(u => {
+                (u.detalhes || []).forEach(d => {
+                    ws3.addRow([u.cnes || '', u.nome, d.code || '', d.label || '', d.qtdAprovada, d.valAprovado, d.valGlosado]);
+                });
+            });
+        }
 
         // Aba 4: Auditoria_SIA_x_CNES (quando disponível)
         if (cross && cross.disponivel) {

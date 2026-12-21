@@ -19,7 +19,8 @@
         '05': 'Transplantes de Órgãos, Tecidos e Células',
         '06': 'Medicamentos',
         '07': 'Órteses, Próteses e Materiais Especiais',
-        '08': 'Ações Complementares da Atenção à Saúde'
+        '08': 'Ações Complementares da Atenção à Saúde',
+        '09': 'Procedimentos para Ofertas de Cuidados Integrados'
     };
 
     const FINANCIAMENTO_LABELS = {
@@ -48,6 +49,13 @@
             .normalize('NFD')
             .replace(/[\u0300-\u036f]/g, '')
             .toUpperCase()
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    function normalizeSearchTokensText(str) {
+        return normalizeText(str)
+            .replace(/[—–\-/\\,:.;()\[\]{}|·]+/g, ' ')
             .replace(/\s+/g, ' ')
             .trim();
     }
@@ -402,7 +410,7 @@
             valGlosado: c.valGlosado,
             codeNorm: normalizeText(c.code),
             labelNorm: normalizeText(c.label),
-            searchNorm: normalizeText(`${c.code} ${c.label}`)
+            searchNorm: normalizeSearchTokensText(`${c.code} ${c.subtitle} ${c.label}`)
         })).sort(sortByValQtd);
 
         const procedimentos = Array.from(procMap.values()).map(p => ({
@@ -422,7 +430,7 @@
             valGlosado: p.valGlosado,
             codeNorm: p.cleanCode,
             labelNorm: normalizeText(p.label),
-            searchNorm: normalizeText(`${p.cleanCode} ${p.code} ${p.label} ${p.subgrupoCod}`)
+            searchNorm: normalizeSearchTokensText(`${p.cleanCode} ${p.code} PROCEDIMENTO ${p.label} ${p.subtitle} ${p.subgrupoCod}`)
         })).sort(sortByValQtd);
 
         const subgrupos = Array.from(subMap.values()).map(s => ({
@@ -438,7 +446,7 @@
             valGlosado: s.valGlosado,
             codeNorm: normalizeText(s.code),
             labelNorm: normalizeText(s.label),
-            searchNorm: normalizeText(`${s.code} ${s.label}`)
+            searchNorm: normalizeSearchTokensText(`${s.code} ${s.subtitle} ${s.label}`)
         })).sort(sortByValQtd);
 
         const unidades = Array.from(uniMap.values()).map(u => ({
@@ -454,7 +462,7 @@
             valGlosado: u.valGlosado,
             codeNorm: normalizeText(u.cnes || u.code),
             labelNorm: normalizeText(u.label),
-            searchNorm: normalizeText(`${u.cnes} ${u.label}`)
+            searchNorm: normalizeSearchTokensText(`${u.cnes} ${u.subtitle} ${u.label}`)
         })).sort(sortByValQtd);
 
         const competenciasDisponiveis = Array.from(cmpSet).sort(
@@ -499,8 +507,9 @@
         else if (typeFilter === 'subgrupo') pool = index.subgrupos;
         else if (typeFilter === 'unidade') pool = index.unidades;
 
-        const qNorm = normalizeText(query);
+        const qNorm = normalizeSearchTokensText(query);
         const qDigits = normalizeProcCode(query);
+        const qCompactOnly = /^\d[\d.\-\s]*$/.test(String(query || '').trim());
 
         if (!qNorm) {
             return pool.slice(0, limit);
@@ -510,7 +519,7 @@
         const scored = [];
 
         // Suporte automático a Família CBO (ex: 4 dígitos como "2251")
-        if (/^\d{4}$/.test(qDigits) && (typeFilter === 'all' || typeFilter === 'cbo')) {
+        if (/^\d{4}$/.test(qDigits) && qCompactOnly && (typeFilter === 'all' || typeFilter === 'cbo')) {
             const matchingCbos = (index.cbos || []).filter(c => c.code.startsWith(qDigits));
             if (matchingCbos.length >= 2) {
                 const sumVal = round2(matchingCbos.reduce((s, c) => s + c.valAprovado, 0));
@@ -536,12 +545,12 @@
             let score = 0;
 
             const codeNorm = item.codeNorm || '';
-            const labelNorm = item.labelNorm || '';
+            const labelNorm = normalizeSearchTokensText(item.labelNorm || '');
             const searchNorm = item.searchNorm || '';
 
-            if ((qDigits && codeNorm === qDigits) || codeNorm === qNorm) {
+            if ((qCompactOnly && qDigits && codeNorm === qDigits) || codeNorm === qNorm) {
                 score = 1000;
-            } else if ((qDigits && qDigits.length >= 2 && codeNorm.startsWith(qDigits)) || codeNorm.startsWith(qNorm)) {
+            } else if ((qCompactOnly && qDigits && qDigits.length >= 2 && codeNorm.startsWith(qDigits)) || codeNorm.startsWith(qNorm)) {
                 score = 650;
             } else if (labelNorm === qNorm) {
                 score = 550;
@@ -549,9 +558,9 @@
                 score = 450;
             } else if (labelNorm.includes(qNorm)) {
                 score = 350;
-            } else if (tokens.every(t => searchNorm.includes(t) || (qDigits && t === qNorm && codeNorm.includes(qDigits)))) {
-                score = 200;
-            } else if (qDigits && qDigits.length >= 3 && codeNorm.includes(qDigits)) {
+            } else if (tokens.every(t => searchNorm.includes(t) || (qDigits && t === qDigits && codeNorm.includes(qDigits)))) {
+                score = (qDigits && codeNorm === qDigits) ? 800 : 200;
+            } else if (qDigits && qDigits.length >= 3 && codeNorm.includes(qDigits) && tokens.length === 1) {
                 score = 180;
             }
 
@@ -625,12 +634,33 @@
         let valoresPorUnidade = null;
         let totalBase = (data.unidades || []).length;
 
+        const mergeValoresPorUnidade = (items) => {
+            const merged = {};
+            (items || []).forEach(it => {
+                const vpu = it && it.valoresPorUnidade;
+                if (!vpu || typeof vpu !== 'object') return;
+                Object.entries(vpu).forEach(([uId, v]) => {
+                    if (!merged[uId]) merged[uId] = { qtdAprovada: 0, valAprovado: 0 };
+                    merged[uId].qtdAprovada += Number(v.qtdAprovada || 0);
+                    merged[uId].valAprovado = round2(merged[uId].valAprovado + Number(v.valAprovado || 0));
+                });
+            });
+            return merged;
+        };
+
         if (target.type === 'cbo') {
             const cboCode = normalizeCboCode(target.code);
             const found = (data.cbos || []).find(c => normalizeCboCode(c.codigo) === cboCode);
             title = (found && found.descricao) || resolveCboDesc(cboCode);
             subtitle = `CBO ${cboCode}`;
             valoresPorUnidade = found && found.valoresPorUnidade ? found.valoresPorUnidade : {};
+        } else if (target.type === 'cbo_familia') {
+            const famPrefix = normalizeCboCode(target.code);
+            const matches = (data.cbos || []).filter(c => normalizeCboCode(c.codigo).startsWith(famPrefix));
+            title = `Família CBO ${famPrefix} (${matches.length} ocupações)`;
+            subtitle = matches.slice(0, 4).map(c => `${c.codigo} ${c.descricao || resolveCboDesc(c.codigo)}`).join(' · ');
+            meta = { familia: famPrefix, cbos: matches.map(c => normalizeCboCode(c.codigo)) };
+            valoresPorUnidade = mergeValoresPorUnidade(matches);
         } else if (target.type === 'procedimento') {
             const clean = normalizeProcCode(target.code);
             const info = resolveSigtapInfo(target.code);
@@ -639,6 +669,15 @@
             subtitle = `${info.formattedCode} · ${info.subgrupoNome}`;
             meta = { vlSa: info.vlSa, financiamento: info.financiamento, complexidade: info.complexidade, subgrupoCod: info.subgrupoCod };
             valoresPorUnidade = found && found.valoresPorUnidade ? found.valoresPorUnidade : {};
+        } else if (target.type === 'subgrupo') {
+            const subCod = normalizeProcCode(target.code).slice(0, 4);
+            const subDict = root.SIGTAP_SUBGRUPOS || {};
+            const grupoCod = subCod.slice(0, 2);
+            const matches = (data.procedimentos || []).filter(p => normalizeProcCode(p.codigo).slice(0, 4) === subCod);
+            title = subDict[subCod] || `Subgrupo ${subCod}`;
+            subtitle = `Subgrupo ${subCod} · ${SIGTAP_GRUPOS[grupoCod] || `Grupo ${grupoCod}`}`;
+            meta = { subgrupoCod: subCod, grupoCod };
+            valoresPorUnidade = mergeValoresPorUnidade(matches);
         } else if (target.type === 'unidade') {
             const u = unitLookup.get(String(target.code));
             title = u ? u.nome : target.code;
@@ -811,14 +850,14 @@
             };
         } else if (targetType === 'unidade') {
             const uTarget = targetCodeRaw;
-            const uDigits = normalizeProcCode(targetCodeRaw);
+            const uDigitsNorm = normalizeCnesCode(targetCodeRaw);
             const uFound = (data.unidades || []).find(u =>
-                String(u.id) === uTarget || (uDigits && normalizeProcCode(u.cnes) === uDigits)
+                String(u.id) === uTarget || (uDigitsNorm && normalizeCnesCode(u.cnes) === uDigitsNorm)
             );
             targetTitle = uFound ? uFound.nome : targetCodeRaw;
             targetSubtitle = uFound && uFound.cnes ? `CNES ${uFound.cnes}` : 'Unidade de Saúde';
-            targetMeta = { uId: uFound ? uFound.id : uTarget, cnes: uFound ? String(uFound.cnes || '') : uDigits };
-            matcher = (l) => String(l.uId) === uTarget || (uDigits && normalizeProcCode(l.uCnes) === uDigits);
+            targetMeta = { uId: uFound ? uFound.id : uTarget, cnes: uFound ? String(uFound.cnes || '') : uDigitsNorm };
+            matcher = (l) => String(l.uId) === uTarget || (uDigitsNorm && normalizeCnesCode(l.uCnes) === uDigitsNorm);
         }
 
         // 3. Filtrar linhas correspondentes ao alvo + situação
@@ -1071,17 +1110,87 @@
             };
         }).sort((a, b) => (b.valAprovado - a.valAprovado) || (b.qtdAprovada - a.qtdAprovada) || a.nome.localeCompare(b.nome));
 
-        const totalUnidadesComProducao = unidades.length;
+        const unidadesSemFiltroLocal = unidades;
+        const totalUnidadesSemFiltro = unidadesSemFiltroLocal.length;
 
         // Aplicar filtros de visualização sobre a lista de unidades (onlyZerados / unitSearch)
+        const hasLocalUnitFilter = Boolean(onlyZerados || unitSearchNorm);
         if (onlyZerados) {
             unidades = unidades.filter(u => u.variacaoUltimoMes && u.variacaoUltimoMes.zerouNoUltimo);
         }
         if (unitSearchNorm) {
             unidades = unidades.filter(u =>
-                normalizeText(`${u.cnes} ${u.nome}`).includes(unitSearchNorm)
+                normalizeSearchTokensText(`${u.cnes} ${u.nome}`).includes(normalizeSearchTokensText(unitSearchNorm))
             );
         }
+
+        // Quando um filtro local de unidade (unitSearch / onlyZerados) estiver ativo,
+        // recomputar resumo, série mensal, totais da matriz e % de participação
+        // para que KPIs, rodapé TOTAL GERAL, gráficos, PDF e Excel fiquem 100% coerentes.
+        let resumoFinal = resumo;
+        let serieMensalFinal = serieMensal;
+        let totaisMatrizFinal = totaisPorCompetencia;
+
+        if (hasLocalUnitFilter && targetType !== 'unidade') {
+            resumoFinal = createMetrics();
+            const fSerieMap = new Map();
+            competencias.forEach(cmp => {
+                fSerieMap.set(cmp, { cmp, ...createMetrics(), unidadesSet: new Set() });
+            });
+            unidades.forEach(u => {
+                resumoFinal.qtdApresentada += u.qtdApresentada;
+                resumoFinal.qtdAprovada += u.qtdAprovada;
+                resumoFinal.qtdGlosada += u.qtdGlosada;
+                resumoFinal.valApresentado = round2(resumoFinal.valApresentado + u.valApresentado);
+                resumoFinal.valAprovado = round2(resumoFinal.valAprovado + u.valAprovado);
+                resumoFinal.valGlosado = round2(resumoFinal.valGlosado + u.valGlosado);
+                (u.serieMensal || []).forEach(m => {
+                    const entry = fSerieMap.get(m.cmp);
+                    if (!entry) return;
+                    entry.qtdApresentada += m.qtdApresentada;
+                    entry.qtdAprovada += m.qtdAprovada;
+                    entry.qtdGlosada += m.qtdGlosada;
+                    entry.valApresentado = round2(entry.valApresentado + m.valApresentado);
+                    entry.valAprovado = round2(entry.valAprovado + m.valAprovado);
+                    entry.valGlosado = round2(entry.valGlosado + m.valGlosado);
+                    if (m.qtdApresentada > 0 || m.qtdAprovada > 0 || m.valAprovado > 0) {
+                        entry.unidadesSet.add(u.uId);
+                    }
+                });
+            });
+            unidades = unidades.map(u => ({
+                ...u,
+                pctParticipacaoVal: resumoFinal.valAprovado > 0 ? round2((u.valAprovado / resumoFinal.valAprovado) * 100) : 0,
+                pctParticipacaoQtd: resumoFinal.qtdAprovada > 0 ? round2((u.qtdAprovada / resumoFinal.qtdAprovada) * 100) : 0
+            }));
+            serieMensalFinal = competencias.map(cmp => {
+                const e = fSerieMap.get(cmp);
+                return finalizePct({
+                    cmp,
+                    qtdApresentada: e.qtdApresentada,
+                    qtdAprovada: e.qtdAprovada,
+                    qtdGlosada: e.qtdGlosada,
+                    valApresentado: e.valApresentado,
+                    valAprovado: e.valAprovado,
+                    valGlosado: e.valGlosado,
+                    unidadesAtivas: e.unidadesSet.size
+                });
+            });
+            totaisMatrizFinal = {};
+            serieMensalFinal.forEach(m => {
+                totaisMatrizFinal[m.cmp] = {
+                    qtdApresentada: m.qtdApresentada,
+                    qtdAprovada: m.qtdAprovada,
+                    qtdGlosada: m.qtdGlosada,
+                    valApresentado: m.valApresentado,
+                    valAprovado: m.valAprovado,
+                    valGlosado: m.valGlosado,
+                    unidadesAtivas: m.unidadesAtivas
+                };
+            });
+        }
+
+        const totalUnidadesComProducao = unidades.length;
 
         // Finalizar listas do modo Unidade (Raio-X 360°)
         const cbosUnidade = Array.from(unitCboMap.values()).map(c => {
@@ -1134,7 +1243,7 @@
             };
         }).sort((a, b) => (b.valAprovado - a.valAprovado) || (b.qtdAprovada - a.qtdAprovada));
 
-        finalizePct(resumo);
+        finalizePct(resumoFinal);
 
         return {
             target: {
@@ -1148,18 +1257,20 @@
             competencias,
             resumo: {
                 totalUnidadesComProducao,
-                totalUnidadesBase: Math.max(baseUnitsSet.size, totalUnidadesComProducao),
+                totalUnidadesSemFiltro,
+                totalUnidadesBase: Math.max(baseUnitsSet.size, totalUnidadesSemFiltro),
                 totalCompetencias: competencias.length,
-                ...resumo,
-                variacaoGeral: computeVariacaoUltimoMes(serieMensal)
+                ...resumoFinal,
+                variacaoGeral: computeVariacaoUltimoMes(serieMensalFinal)
             },
-            serieMensal,
+            serieMensal: serieMensalFinal,
             unidades,
+            unidadesSemFiltroLocal,
             cbosUnidade,
             procedimentosUnidade,
             matrizMensal: {
                 competencias,
-                totaisPorCompetencia,
+                totaisPorCompetencia: totaisMatrizFinal,
                 alertasZeradosCount
             }
         };
@@ -1400,19 +1511,33 @@
             };
         }
 
-        // 1. Mapear unidades do SIA por CNES normalizado
+        // 1. Usar sempre unidadesSemFiltroLocal (quando presente) para que filtros de texto/zerados
+        // nunca transformem unidades que produziram em falsos alertas de ociosidade no CNES.
+        const siaUnitsSource = Array.isArray(queryResult.unidadesSemFiltroLocal)
+            ? queryResult.unidadesSemFiltroLocal
+            : (queryResult.unidades || []);
         const siaUnitByCnes = new Map();
-        (queryResult.unidades || []).forEach(u => {
+        siaUnitsSource.forEach(u => {
             const cnes = normalizeCnesCode(u.cnes || u.uId);
             if (cnes) siaUnitByCnes.set(cnes, u);
         });
 
-        // 2. Mapear estabelecimentos CNES que possuem profissionais ativos no CBO
+        // 2. Mapear TODOS os estabelecimentos CNES (para verificar mantida em semVinculoCnes)
+        // e os estabelecimentos com profissionais ativos no CBO (incluindo aliases históricos).
+        const estByCnes = new Map();
         const cnesMatchByCnes = new Map();
         estabs.forEach(est => {
             if (!est) return;
             const cnes = normalizeCnesCode(est.cnes);
             if (!cnes) return;
+            estByCnes.set(cnes, est);
+            if (Array.isArray(est.aliases)) {
+                est.aliases.forEach(a => {
+                    const aliasCnes = normalizeCnesCode(a);
+                    if (aliasCnes && !estByCnes.has(aliasCnes)) estByCnes.set(aliasCnes, est);
+                });
+            }
+
             const rawProfs = Array.isArray(est.profissionais)
                 ? est.profissionais.filter(p => isProfissionalAtivoCnes(p) && cboMatcher(p.cbo))
                 : [];
@@ -1445,8 +1570,9 @@
             }
         });
 
-        // 3. Classificar Conformes, Ociosas sem Produção e Sem Vínculo CNES
-        const conformes = [];
+        // 3. Classificar Conformes (agrupando CNES canônico + aliases para evitar dupla contagem),
+        // Ociosas sem Produção e Sem Vínculo CNES.
+        const conformesByCanonical = new Map();
         const ociosasSemProducao = [];
         const semVinculoCnes = [];
         const porCnes = {};
@@ -1455,35 +1581,55 @@
         siaUnitByCnes.forEach((siaU, cnes) => {
             const cnesEntry = cnesMatchByCnes.get(cnes);
             if (cnesEntry) {
-                matchedCanonicalCnes.add(cnesEntry.cnes);
-                const item = {
-                    uId: siaU.uId,
-                    cnes,
-                    nome: siaU.nome || cnesEntry.nome,
-                    status: 'CONFORME',
-                    mantida: cnesEntry.mantida,
-                    qtdProfissionais: cnesEntry.qtdProfissionais,
-                    chAmbTotal: cnesEntry.chAmbTotal,
-                    chTotal: cnesEntry.chTotal,
-                    qtdApresentada: siaU.qtdApresentada,
-                    qtdAprovada: siaU.qtdAprovada,
-                    qtdGlosada: siaU.qtdGlosada,
-                    valApresentado: siaU.valApresentado,
-                    valAprovado: siaU.valAprovado,
-                    valGlosado: siaU.valGlosado,
-                    qtdPorProfissional: cnesEntry.qtdProfissionais > 0 ? round2(siaU.qtdAprovada / cnesEntry.qtdProfissionais) : 0,
-                    valPorProfissional: cnesEntry.qtdProfissionais > 0 ? round2(siaU.valAprovado / cnesEntry.qtdProfissionais) : 0,
-                    profissionais: cnesEntry.profissionais
-                };
-                conformes.push(item);
+                const canonCnes = cnesEntry.cnes;
+                matchedCanonicalCnes.add(canonCnes);
+                let item = conformesByCanonical.get(canonCnes);
+                if (!item) {
+                    item = {
+                        uId: siaU.uId,
+                        cnes: canonCnes,
+                        aliasesSia: [],
+                        nome: cnesEntry.nome || siaU.nome,
+                        status: 'CONFORME',
+                        mantida: cnesEntry.mantida,
+                        qtdProfissionais: cnesEntry.qtdProfissionais,
+                        chAmbTotal: cnesEntry.chAmbTotal,
+                        chTotal: cnesEntry.chTotal,
+                        qtdApresentada: 0,
+                        qtdAprovada: 0,
+                        qtdGlosada: 0,
+                        valApresentado: 0,
+                        valAprovado: 0,
+                        valGlosado: 0,
+                        qtdPorProfissional: 0,
+                        valPorProfissional: 0,
+                        profissionais: cnesEntry.profissionais
+                    };
+                    conformesByCanonical.set(canonCnes, item);
+                }
+                if (cnes !== canonCnes && !item.aliasesSia.includes(cnes)) {
+                    item.aliasesSia.push(cnes);
+                }
+                item.qtdApresentada += Number(siaU.qtdApresentada || 0);
+                item.qtdAprovada += Number(siaU.qtdAprovada || 0);
+                item.qtdGlosada += Number(siaU.qtdGlosada || 0);
+                item.valApresentado = round2(item.valApresentado + Number(siaU.valApresentado || 0));
+                item.valAprovado = round2(item.valAprovado + Number(siaU.valAprovado || 0));
+                item.valGlosado = round2(item.valGlosado + Number(siaU.valGlosado || 0));
+                item.qtdPorProfissional = cnesEntry.qtdProfissionais > 0 ? round2(item.qtdAprovada / cnesEntry.qtdProfissionais) : 0;
+                item.valPorProfissional = cnesEntry.qtdProfissionais > 0 ? round2(item.valAprovado / cnesEntry.qtdProfissionais) : 0;
+
+                porCnes[canonCnes] = item;
                 porCnes[cnes] = item;
             } else {
+                const estObj = estByCnes.get(cnes) || null;
                 const item = {
                     uId: siaU.uId,
                     cnes,
+                    aliasesSia: [],
                     nome: siaU.nome,
                     status: 'SEM_VINCULO_CNES',
-                    mantida: true,
+                    mantida: estObj ? isMantidaFn(estObj) : false,
                     qtdProfissionais: 0,
                     chAmbTotal: 0,
                     chTotal: 0,
@@ -1501,6 +1647,8 @@
                 porCnes[cnes] = item;
             }
         });
+
+        const conformes = Array.from(conformesByCanonical.values());
 
         const seenOciosas = new Set();
         cnesMatchByCnes.forEach((cnesEntry) => {

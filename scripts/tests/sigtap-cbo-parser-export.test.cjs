@@ -421,9 +421,14 @@ test('index.html e app.js possuem o botao btnExportSubgrupoUnidadePDF conectado 
 
     assert.match(htmlSource, /id="btnExportSubgrupoUnidadePDF"[\s\S]*Subgrupo por Unidade/);
     assert.match(appSource, /btnExportSubgrupoUnidadePDF[\s\S]*exportRelatorioMensalSubgrupoUnidadePDF/);
-    assert.match(htmlSource, /src="js\/parser\.js\?v=20261202/);
-    assert.match(htmlSource, /src="js\/export\.js\?v=20261202/);
-    assert.match(htmlSource, /src="js\/app\.js\?v=20261202/);
+    const extractVersion = (file) => {
+        const m = htmlSource.match(new RegExp(`src="js/${file.replace('.', '\\.')}\\?v=(\\d{8})[a-z]*"`));
+        assert.ok(m, `${file} deve possuir cache-busting ?v=YYYYMMDD... em index.html`);
+        assert.ok(Number(m[1]) >= 20261202, `${file} deve ter versao >= 20261202 (atual: ${m[1]})`);
+    };
+    extractVersion('parser.js');
+    extractVersion('export.js');
+    extractVersion('app.js');
 });
 
 test('clicar em btnExportSubgrupoUnidadePDF apos bindReports aciona PDFExport.exportRelatorioMensalSubgrupoUnidadePDF', () => {

@@ -113,6 +113,7 @@ async function main() {
         "0308": "Tratamento de Lesões, Envenenamentos e Outros",
         "0309": "Terapias Especializadas",
         "0310": "Parto e Nascimento",
+        "0311": "Cuidados Paliativos",
         "0401": "Pequenas Cirurgias e Cirurgias de Pele/Mucosa",
         "0402": "Cirurgia de Glândulas Endócrinas",
         "0403": "Cirurgia do Sistema Nervoso Central e Periférico",
@@ -129,6 +130,8 @@ async function main() {
         "0414": "Cirurgia Bucomaxilofacial",
         "0415": "Outras Cirurgias",
         "0416": "Cirurgia em Oncologia",
+        "0417": "Anestesiologia",
+        "0418": "Cirurgia em Nefrologia",
         "0501": "Coleta e Processamento de Órgãos, Tecidos e Células",
         "0502": "Avaliação de Doador Vivo",
         "0503": "Transplantes",
@@ -143,7 +146,16 @@ async function main() {
         "0702": "OPM em Odontologia",
         "0801": "Ações Relacionadas ao Estabelecimento de Saúde",
         "0802": "Ações Relacionadas ao Profissional de Saúde",
-        "0803": "Ações Relacionadas ao Paciente"
+        "0803": "Ações Relacionadas ao Paciente",
+        "0804": "Telessaúde",
+        "0901": "Atenção em Oncologia",
+        "0902": "Atenção em Cardiologia",
+        "0903": "Atenção em Ortopedia",
+        "0904": "Atenção em Otorrinolaringologia",
+        "0905": "Atenção em Oftalmologia",
+        "0906": "Atenção em Saúde da Mulher",
+        "0907": "Atenção à Saúde Bucal",
+        "0908": "Atenção em Infectologia"
     };
 
     // Construir sigtap.js unificado

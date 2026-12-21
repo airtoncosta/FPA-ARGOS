@@ -881,7 +881,7 @@ function getFinanciamentoTooltip(codigo) {
         '01': 'Financiamento: 01 — Atenção Básica (PAB)',
         '02': 'Financiamento: 02 — Assistência Farmacêutica',
         '04': 'Financiamento: 04 — Fundo de Ações Estratégicas e Compensação (FAEC)',
-        '05': 'Financiamento: 05 — Incentivo da Atenção Básica',
+        '05': 'Financiamento: 05 — Incentivo MAC',
         '06': 'Financiamento: 06 — Média e Alta Complexidade (MAC)',
         '07': 'Financiamento: 07 — Vigilância em Saúde',
         '08': 'Financiamento: 08 — Gestão do SUS'
