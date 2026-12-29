@@ -134,13 +134,13 @@
     "202611": {
       "status": "published",
       "revision": 1,
-      "published_at": "2026-12-18T18:18:13Z",
-      "source": "DATASUS_CNES_FULL_ZIP",
+      "published_at": "2026-12-29T16:53:20Z",
+      "source": "DATASUS_S3_MIRROR",
       "blob": {
-        "path": "snapshots/202611/rev-1-fa9168956999d1c6a6bf296ef112aa6916615df54e1ec8044e5b4a9c5b95071f.json.enc",
-        "sha256": "fa9168956999d1c6a6bf296ef112aa6916615df54e1ec8044e5b4a9c5b95071f",
-        "source_sha256": "efe2838da52439482443ef0e22d6267f202b7209bf2719773f65ce561a5e5a8c",
-        "content_sha256": "b39b7433025031df384bcd5fa1526d4d70952dba3b809edc93d61d7ac86c82a8"
+        "path": "snapshots/202611/rev-1-e6582ee1ad807d32d6774883dd4d7f78dd8b60cea6d750de58b533e028282863.json.enc",
+        "sha256": "e6582ee1ad807d32d6774883dd4d7f78dd8b60cea6d750de58b533e028282863",
+        "source_sha256": "2d7303d664455f55aead365852b4f2a1a09e35d9b845b46fb9f113322c32c929",
+        "content_sha256": "5cdbe828ab3a53a90547db1a1c161b7fd9990e3c480d8294fa5ba8bced1c1be8"
       },
       "counts": {
         "establishments": 118,
@@ -149,18 +149,23 @@
         "quarantined": 0
       },
       "coverage": {
-        "beds": true,
-        "equipment": true,
-        "habilitations": true,
+        "beds": false,
+        "equipment": false,
+        "habilitations": false,
         "pf": true,
-        "services": true,
+        "services": false,
         "st": true
       },
       "source_meta": {
-        "FULL_ZIP": {
-          "filename": "BASE_DE_DADOS_CNES_202611.ZIP",
-          "size": 751666022,
-          "modified": "2026-12-18 09:31:00"
+        "PF": {
+          "filename": "PFMA2611.dbc",
+          "size": 8723162,
+          "modified": "2026-12-19T06:02:40.530Z"
+        },
+        "ST": {
+          "filename": "STMA2611.dbc",
+          "size": 349170,
+          "modified": "2026-12-19T06:03:44.597Z"
         }
       }
     }
