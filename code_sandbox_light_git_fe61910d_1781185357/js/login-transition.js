@@ -4,7 +4,7 @@ window.ArgosLoginTransition = {
     play() {
         if (this.pending) return this.pending;
         const login = document.getElementById('login-container');
-        if (!login || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        if (!login) {
             return Promise.resolve();
         }
         this.pending = new Promise(resolve => {

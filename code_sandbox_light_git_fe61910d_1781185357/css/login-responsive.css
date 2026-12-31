@@ -12,6 +12,7 @@
     color: #e2e8f0;
     font: 14px/1.5 Inter, system-ui, sans-serif;
     color-scheme: dark;
+    animation: none;
 }
 
 #login-container.hidden {
@@ -63,6 +64,8 @@
     transform: scale(1.62);
     transform-origin: 50% 50%;
     filter: contrast(1.08) saturate(1.12) brightness(0.92);
+    animation: eye-iris-breathe 12s ease-in-out infinite;
+    will-change: transform, filter;
     transition: filter 0.35s ease;
 }
 
@@ -99,16 +102,19 @@
 }
 
 #login-container .hud-ring-outer {
-    animation: hud-spin-cw 65s linear infinite;
+    transform-box: view-box;
+    animation: hud-spin-cw 38s linear infinite;
 }
 
 #login-container .hud-labels-orbit {
-    animation: hud-spin-cw 65s linear infinite;
+    transform-box: view-box;
+    animation: hud-spin-cw 38s linear infinite;
 }
 
 #login-container .hud-label-upright {
+    transform-box: view-box;
     transform-origin: 0 0;
-    animation: hud-spin-ccw 65s linear infinite;
+    animation: hud-spin-ccw 38s linear infinite;
 }
 
 #login-container .hud-orbit-text {
@@ -116,16 +122,17 @@
     font-size: 10.5px;
     font-weight: 500;
     letter-spacing: 1.1px;
-    fill: rgba(224, 242, 254, 0.86);
+    fill: rgba(224, 242, 254, 0.92);
     paint-order: stroke fill;
-    stroke: rgba(2, 10, 24, 0.52);
-    stroke-width: 1.5px;
+    stroke: rgba(2, 10, 24, 0.85);
+    stroke-width: 2.4px;
     stroke-linejoin: round;
     filter: drop-shadow(0 1px 6px rgba(2, 8, 18, 0.95));
 }
 
 #login-container .hud-ring-mid {
-    animation: hud-spin-ccw 42s linear infinite;
+    transform-box: view-box;
+    animation: hud-spin-ccw 24s linear infinite;
 }
 
 #login-container .hud-ring-inner {
@@ -232,6 +239,7 @@
     box-shadow: 0 0 22px rgba(34, 211, 238, 0.36), inset 0 0 12px rgba(34, 211, 238, 0.22);
     display: grid;
     place-items: center;
+    animation: pupil-logo-glow 4.2s ease-in-out infinite;
 }
 
 #login-container .pupil-logo-circle svg {
@@ -354,6 +362,19 @@
 
 #login-container .eye-toggle:hover {
     color: #ffffff;
+}
+
+#login-container .eye-toggle[aria-pressed="true"] {
+    color: #22d3ee;
+}
+
+#login-container .eye-toggle .eye-slash {
+    opacity: 0;
+    transition: opacity 0.15s ease;
+}
+
+#login-container .eye-toggle[aria-pressed="true"] .eye-slash {
+    opacity: 1;
 }
 
 #login-container .eye-toggle svg {
@@ -604,6 +625,26 @@
     84% { transform: translate3d(1.5px, 0, 0); }
 }
 
+@keyframes eye-iris-breathe {
+    0%, 100% {
+        transform: scale(1.62);
+        filter: contrast(1.08) saturate(1.12) brightness(0.92);
+    }
+    50% {
+        transform: scale(1.655);
+        filter: contrast(1.12) saturate(1.18) brightness(0.96);
+    }
+}
+
+@keyframes pupil-logo-glow {
+    0%, 100% {
+        box-shadow: 0 0 18px rgba(34, 211, 238, 0.32), inset 0 0 10px rgba(34, 211, 238, 0.2);
+    }
+    50% {
+        box-shadow: 0 0 28px rgba(34, 211, 238, 0.58), inset 0 0 16px rgba(34, 211, 238, 0.36);
+    }
+}
+
 @keyframes pupil-zoom-in {
     0% { transform: scale(1); opacity: 1; }
     65% { transform: scale(3.2); opacity: 1; }
@@ -658,13 +699,4 @@
 
 #login-transition.hidden {
     display: none !important;
-}
-
-@media (prefers-reduced-motion: reduce) {
-    #login-container *,
-    #login-container *::before,
-    #login-container *::after {
-        animation: none !important;
-        transition: none !important;
-    }
 }

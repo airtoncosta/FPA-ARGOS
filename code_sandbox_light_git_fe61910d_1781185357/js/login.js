@@ -393,6 +393,7 @@ const LoginModule = {
         // --- MODO ONLINE: Supabase Conectado ---
         if (window.SupabaseConfig && window.SupabaseConfig.isConnected()) {
             const btnSubmit = document.getElementById('btn-login-submit');
+            const defaultBtnHtml = btnSubmit ? btnSubmit.innerHTML : '';
             if (btnSubmit) {
                 btnSubmit.disabled = true;
                 btnSubmit.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Conectando...';
@@ -403,7 +404,7 @@ const LoginModule = {
 
                 if (btnSubmit) {
                     btnSubmit.disabled = false;
-                    btnSubmit.innerHTML = '<i class="fas fa-sign-in-alt"></i> Entrar no Sistema';
+                    btnSubmit.innerHTML = defaultBtnHtml;
                 }
 
                 if (!res.success) {
@@ -455,7 +456,7 @@ const LoginModule = {
                 console.error("Erro no login via Supabase:", err);
                 if (btnSubmit) {
                     btnSubmit.disabled = false;
-                    btnSubmit.innerHTML = '<i class="fas fa-sign-in-alt"></i> Entrar no Sistema';
+                    btnSubmit.innerHTML = defaultBtnHtml;
                 }
                 this.showToast('⚠️ Erro ao conectar ao Supabase. Tentando login em Modo Local...', 'warn');
                 // Fallback para o modo local abaixo
