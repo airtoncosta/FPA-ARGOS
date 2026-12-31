@@ -778,7 +778,7 @@ function navigateTo(section) {
     // Ocultar ou Mostrar a barra de filtros dependendo da seção
     const filterBar = document.getElementById('filter-bar');
     if (filterBar) {
-        if (section === 'minha-conta' || section === 'usuarios' || section === 'relatorios' || section === 'arquivos' || section === 'sigtap' || section === 'producoes-bpa' || section === 'editor-bpa' || section === 'conciliacao-fns' || section === 'cnes' || section === 'producao-profissional-cns' || section === 'download-sistema' || section === 'radar-blog' || section === 'comparativos' || section === 'explorador') {
+        if (section === 'minha-conta' || section === 'usuarios' || section === 'relatorios' || section === 'arquivos' || section === 'sigtap' || section === 'producoes-bpa' || section === 'editor-bpa' || section === 'apac-oci' || section === 'conciliacao-fns' || section === 'cnes' || section === 'producao-profissional-cns' || section === 'download-sistema' || section === 'radar-blog' || section === 'comparativos' || section === 'explorador') {
             filterBar.style.display = 'none';
         } else {
             filterBar.style.display = 'flex';
@@ -798,6 +798,10 @@ function navigateTo(section) {
 
     if (section === 'editor-bpa' && window.BpaEditorModule && typeof window.BpaEditorModule.init === 'function') {
         window.BpaEditorModule.init();
+    }
+
+    if (section === 'apac-oci' && window.ApacOciModule && typeof window.ApacOciModule.init === 'function') {
+        setTimeout(() => window.ApacOciModule.init(), 50);
     }
 
     if (section === 'cnes' && window.CnesModule && typeof window.CnesModule.init === 'function') {
@@ -3828,7 +3832,7 @@ async function processFiles(fileList) {
             showLoading('Lendo arquivo...');
             const text = await readFileAsTextPromise(files[0]);
             hideLoading();
-            await processContentAsync(text, files[0].name, null);
+            await processContentAsync(text, files[0].name, null, files[0]);
         } catch (err) {
             hideLoading();
             showToast('❌ Erro ao ler arquivo: ' + (err.message || err), 'error');
@@ -3864,7 +3868,7 @@ async function processFiles(fileList) {
 
             try {
                 const text = await readFileAsTextPromise(file);
-                await processContentAsync(text, file.name, batchCtx);
+                await processContentAsync(text, file.name, batchCtx, file);
                 if (batchCtx.cancelled) break;
             } catch (fileErr) {
                 console.error(`Erro no arquivo ${file.name}:`, fileErr);
@@ -3911,15 +3915,64 @@ async function processFiles(fileList) {
 }
 
 function processContent(content, fileName = 'arquivo') {
-    return processContentAsync(content, fileName, null);
+    return processContentAsync(content, fileName, null, null);
 }
 
-async function processContentAsync(content, fileName = 'arquivo', batchCtx = null) {
+async function processContentAsync(content, fileName = 'arquivo', batchCtx = null, rawFile = null) {
     const isBatch = Boolean(batchCtx && batchCtx.isBatch);
     showLoading(isBatch ? `Processando ${fileName}...` : 'Processando e salvando dados SIA/SUS...');
     await new Promise(r => setTimeout(r, isBatch ? 20 : 250));
 
     try {
+        // Redirecionamento inteligente de relatórios RSINTESE APAC / OCI
+        if (window.ApacOciEngine && window.ApacOciEngine.isApacSinteseContent(content) && window.ApacOciModule) {
+            let apacText = content;
+            let rawBytesBase64 = '';
+            let tamanhoBytes = 0;
+            if (rawFile && typeof FileReader !== 'undefined') {
+                try {
+                    const readRes = await new Promise((resolve, reject) => {
+                        const r = new FileReader();
+                        r.onerror = () => reject(r.error || new Error('Falha ao ler arquivo APAC'));
+                        r.onload = (ev) => {
+                            try {
+                                const u8 = new Uint8Array(ev.target.result || 0);
+                                const b64 = typeof window.ApacOciEngine.uint8ToBase64 === 'function'
+                                    ? window.ApacOciEngine.uint8ToBase64(u8)
+                                    : '';
+                                const txt = typeof window.ApacOciEngine.decodeLatin1Bytes === 'function'
+                                    ? window.ApacOciEngine.decodeLatin1Bytes(u8)
+                                    : content;
+                                resolve({ txt, b64, tamanhoBytes: u8.length });
+                            } catch (convErr) {
+                                reject(convErr);
+                            }
+                        };
+                        r.readAsArrayBuffer(rawFile);
+                    });
+                    apacText = readRes.txt || content;
+                    rawBytesBase64 = readRes.b64 || '';
+                    tamanhoBytes = readRes.tamanhoBytes || 0;
+                } catch (e) {
+                    apacText = content;
+                }
+            }
+            const loteApac = await window.ApacOciModule.importFromText(apacText, fileName, {
+                navigateOnSuccess: !isBatch,
+                rawBytesBase64,
+                tamanhoBytes
+            });
+            if (loteApac) {
+                if (isBatch) {
+                    batchCtx.importedCount++;
+                } else {
+                    hideModal('modalImportar');
+                    hideLoading();
+                }
+                return;
+            }
+        }
+
         const parsed = Parser.parseTXT(content);
         if (!(parsed && parsed.unidades && parsed.unidades.length > 0)) {
             if (isBatch) {

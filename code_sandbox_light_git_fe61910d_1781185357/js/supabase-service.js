@@ -522,6 +522,71 @@ const SupabaseService = {
 
     async clearLogoPorMunicipio(municipioId) {
         return await this._rpc('fn_limpar_logo_municipio', { p_municipio_id: municipioId });
+    },
+
+    /* =========================================================
+       ARQUIVOS APAC & OCI (RSINTESE APAC — COMPARTILHADO)
+       ========================================================= */
+
+    isMissingApacOciMigrationError(error) {
+        const msg = String(error?.message || error?.details || error?.hint || '').toLowerCase();
+        const code = String(error?.code || '');
+        return code === 'PGRST202' || code === '42883' || msg.includes('fn_listar_arquivos_apac_oci') || msg.includes('arquivos_apac_oci');
+    },
+
+    async saveApacOciFile(payload, user = null) {
+        const meta = payload?.meta || {};
+        const res = payload?.resumo || {};
+        const u = user || {};
+        const username = u.username || payload?.importadoPorUsername || '';
+        const nomeUsuario = u.name || payload?.importadoPorNome || username;
+
+        return await this._rpc('fn_salvar_arquivo_apac_oci', {
+            p_fingerprint: String(payload.fingerprint || meta.fingerprint || ''),
+            p_nome_arquivo: String(meta.fileName || payload.nomeArquivo || 'RSINTESE_APAC.OUT'),
+            p_tamanho_bytes: Number(payload.tamanhoBytes ?? meta.tamanhoBytes ?? 0),
+            p_municipio_nome: String(meta.municipio || ''),
+            p_uf: String(meta.uf || ''),
+            p_cnes_principal: String(meta.cnesPrincipal || (meta.estabelecimentos?.[0]?.cnes) || ''),
+            p_estabelecimentos: Array.isArray(meta.estabelecimentos) ? meta.estabelecimentos : [],
+            p_competencia: String(meta.competencia || ''),
+            p_competencia_iso: String(meta.competenciaIso || ''),
+            p_bdsia: String(meta.bdsia || ''),
+            p_data_geracao: String(meta.dataGeracao || ''),
+            p_hora_geracao: String(meta.horaGeracao || ''),
+            p_total_paginas: Number(meta.totalPaginas ?? 0),
+            p_total_continuacoes: Number(meta.totalContinuacoes ?? 0),
+            p_total_apacs: Number(res.totalApacs ?? 0),
+            p_total_procedimentos: Number(res.totalProcedimentos ?? 0),
+            p_val_aprovado: Number(res.valAprovado ?? 0),
+            p_val_glosado: Number(res.valGlosado ?? 0),
+            p_integridade_falhas: Number(res.integridadeFalhas ?? 0),
+            p_conteudo_base64: String(payload.conteudoBase64 || ''),
+            p_username: String(username),
+            p_nome_usuario: String(nomeUsuario)
+        });
+    },
+
+    async listApacOciFiles(username = null) {
+        const res = await this._rpc('fn_listar_arquivos_apac_oci', {
+            p_username: username ? String(username) : null
+        });
+        return Array.isArray(res) ? res : [];
+    },
+
+    async downloadApacOciFile(cloudId, username, mode = 'download') {
+        return await this._rpc('fn_baixar_arquivo_apac_oci', {
+            p_id: cloudId,
+            p_username: String(username || ''),
+            p_modo: mode === 'view' ? 'view' : 'download'
+        });
+    },
+
+    async deleteApacOciFile(cloudId, username) {
+        return await this._rpc('fn_excluir_arquivo_apac_oci', {
+            p_id: cloudId,
+            p_username: String(username || '')
+        });
     }
 };
 
