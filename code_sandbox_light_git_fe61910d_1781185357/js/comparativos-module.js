@@ -1670,7 +1670,7 @@
         }
         ws.getRow(6).height = 8;
         if (logoId !== null && logoId !== undefined && typeof ws.addImage === 'function') {
-            try { ws.addImage(logoId, { tl: { col: 0.12, row: 0.45 }, ext: { width: 168, height: 58 } }); } catch (e) {}
+            try { ws.addImage(logoId, { tl: { col: 0.22, row: 0.20 }, ext: { width: 140, height: 69 } }); } catch (e) {}
         }
         return { headerRowCount: 6, tableStartRow: 7, lastCol: colsTotal, logoId };
     }

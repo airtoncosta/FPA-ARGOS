@@ -154,8 +154,8 @@
         if (logoId !== null && logoId !== undefined && typeof ws.addImage === 'function') {
             try {
                 ws.addImage(logoId, {
-                    tl: { col: 0.12, row: 0.45 },
-                    ext: { width: 168, height: 58 }
+                    tl: { col: 0.22, row: 0.20 },
+                    ext: { width: 140, height: 69 }
                 });
             } catch (_e) {}
         }
